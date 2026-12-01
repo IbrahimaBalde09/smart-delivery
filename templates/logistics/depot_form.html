@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+
+{% block content %}
+
+<section class="panel">
+    <div class="panel-header">
+        <h3>{{ title|default:"Créer une commande" }}</h3>
+    </div>
+
+    <form method="post">
+        {% csrf_token %}
+
+        {{ form.as_p }}
+
+        <button type="submit" class="btn">
+            Enregistrer la commande
+        </button>
+
+        <a href="{% url 'logistics:order_list' %}" class="btn btn-secondary">
+            Retour aux commandes
+        </a>
+    </form>
+</section>
+
+{% endblock %}

@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+
+{% block content %}
+<h2>Liste des dépôts</h2>
+
+<p><a class="btn" href="{% url 'logistics:depot_create' %}">Créer un dépôt</a></p>
+
+<table>
+    <thead>
+        <tr>
+            <th>Nom</th>
+            <th>Ville</th>
+            <th>Pays</th>
+            <th>Actif</th>
+        </tr>
+    </thead>
+    <tbody>
+        {% for depot in depots %}
+        <tr>
+            <td>{{ depot.name }}</td>
+            <td>{{ depot.city }}</td>
+            <td>{{ depot.country }}</td>
+            <td>{{ depot.is_active|yesno:"Oui,Non" }}</td>
+        </tr>
+        {% empty %}
+        <tr>
+            <td colspan="4">Aucun dépôt trouvé.</td>
+        </tr>
+        {% endfor %}
+    </tbody>
+</table>
+{% endblock %}

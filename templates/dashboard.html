@@ -1,0 +1,218 @@
+{% extends "base.html" %}
+
+{% block content %}
+
+<div class="kpi-row">
+    <div class="kpi-card">
+        <div class="kpi-icon blue">🛒</div>
+        <div>
+            <span>Commandes totales</span>
+            <h3>{{ total_orders|default:0 }}</h3>
+            <p>↗ +12% vs semaine dernière</p>
+        </div>
+    </div>
+
+    <div class="kpi-card">
+        <div class="kpi-icon green">🎯</div>
+        <div>
+            <span>Optimisations</span>
+            <h3>{{ total_jobs|default:0 }}</h3>
+            <p>↗ 0% vs semaine dernière</p>
+        </div>
+    </div>
+
+    <div class="kpi-card">
+        <div class="kpi-icon orange">🔗</div>
+        <div>
+            <span>Distance totale</span>
+            <h3>{{ total_distance|default:0 }} km</h3>
+            <p>↗ +8% vs semaine dernière</p>
+        </div>
+    </div>
+
+    <div class="kpi-card">
+        <div class="kpi-icon purple">🌿</div>
+        <div>
+            <span>CO₂ économisé</span>
+            <h3>{{ total_co2|default:0 }} kg</h3>
+            <p>↗ 0% vs semaine dernière</p>
+        </div>
+    </div>
+</div>
+
+<div class="dashboard-grid">
+    <section class="panel map-panel">
+        <div class="panel-header">
+            <h3>🗺️ Carte logistique France</h3>
+        </div>
+
+        <div id="logisticsMap"></div>
+
+        <div class="map-legend">
+            <strong>Légende</strong>
+            <p><span class="legend-dot depot"></span> Dépôts</p>
+            <p><span class="legend-dot order"></span> Commandes</p>
+        </div>
+    </section>
+
+    <section class="panel actions-panel">
+        <div class="panel-header">
+            <h3>⚡ Actions rapides</h3>
+        </div>
+
+        <div class="premium-actions">
+            <a href="{% url 'logistics:order_create' %}" class="premium-btn blue-btn">
+                <span>＋</span>
+                <strong>Nouvelle commande</strong>
+                <small>Créer une nouvelle livraison</small>
+            </a>
+
+            <a href="{% url 'routing:optimization_job_create' %}" class="premium-btn green-btn">
+                <span>🚀</span>
+                <strong>Lancer optimisation</strong>
+                <small>Optimiser les tournées</small>
+            </a>
+
+            <a href="{% url 'routing:multi_depot_optimization' %}" class="premium-btn violet-btn">
+                <span>🏢</span>
+                <strong>Multi-dépôts</strong>
+                <small>Optimisation multi-sites</small>
+            </a>
+
+            <a href="{% url 'routing:demand_prediction' %}" class="premium-btn indigo-btn">
+                <span>🤖</span>
+                <strong>Prédiction IA</strong>
+                <small>Anticiper la demande</small>
+            </a>
+        </div>
+    </section>
+
+    <section class="panel status-panel">
+        <div class="panel-header">
+            <h3>📡 Statut opérationnel</h3>
+        </div>
+
+        <div class="status-grid">
+            <div>
+                <span>🏭</span>
+                <p>Dépôts actifs</p>
+                <strong>{{ total_depots|default:0 }}</strong>
+            </div>
+
+            <div>
+                <span>🚛</span>
+                <p>Véhicules</p>
+                <strong>{{ total_vehicles|default:0 }}</strong>
+            </div>
+
+            <div>
+                <span>⏱️</span>
+                <p>Commandes en attente</p>
+                <strong>{{ pending_orders|default:0 }}</strong>
+            </div>
+        </div>
+
+        <div class="system-ok">Système opérationnel</div>
+    </section>
+</div>
+
+<section class="panel table-panel">
+    <div class="panel-header table-header">
+        <h3>📦 Dernières commandes</h3>
+        <a href="{% url 'logistics:order_list' %}">Voir toutes les commandes →</a>
+    </div>
+
+    <table class="premium-table">
+        <thead>
+            <tr>
+                <th>Référence</th>
+                <th>Client</th>
+                <th>Ville</th>
+                <th>Date</th>
+                <th>Statut</th>
+            </tr>
+        </thead>
+
+        <tbody>
+            {% for order in recent_orders %}
+            <tr>
+                <td><strong>{{ order.reference }}</strong></td>
+                <td>{{ order.customer_name }}</td>
+                <td>{{ order.delivery_city }}</td>
+                <td>{{ order.delivery_date }}</td>
+                <td><span class="badge">{{ order.get_status_display }}</span></td>
+            </tr>
+            {% empty %}
+            <tr>
+                <td colspan="5" class="empty-state">
+                    <div>📭</div>
+                    <strong>Aucune commande</strong>
+                    <p>Aucune commande récente à afficher</p>
+                </td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</section>
+
+<footer class="footer">
+    © 2026 Smart Delivery — Tous droits réservés
+</footer>
+
+{{ map_points|json_script:"map-points" }}
+
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+<script>
+    const mapPoints = JSON.parse(document.getElementById("map-points").textContent);
+
+    const map = L.map("logisticsMap").setView([46.603354, 1.888334], 6);
+
+    L.tileLayer("https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png", {
+        maxZoom: 19,
+        attribution: "&copy; OpenStreetMap &copy; CARTO"
+    }).addTo(map);
+
+    const bounds = [];
+
+    const depotIcon = L.divIcon({
+        className: "leaflet-premium-marker depot-marker-map",
+        html: "🏭",
+        iconSize: [36, 36],
+        iconAnchor: [18, 18]
+    });
+
+    const orderIcon = L.divIcon({
+        className: "leaflet-premium-marker order-marker-map",
+        html: "",
+        iconSize: [18, 18],
+        iconAnchor: [9, 9]
+    });
+
+    mapPoints.depots.forEach((depot) => {
+        if (depot.latitude && depot.longitude) {
+            L.marker([depot.latitude, depot.longitude], { icon: depotIcon })
+                .addTo(map)
+                .bindPopup(`<strong>${depot.name}</strong><br>${depot.city}`);
+
+            bounds.push([depot.latitude, depot.longitude]);
+        }
+    });
+
+    mapPoints.orders.forEach((order) => {
+        if (order.latitude && order.longitude) {
+            L.marker([order.latitude, order.longitude], { icon: orderIcon })
+                .addTo(map)
+                .bindPopup(`<strong>${order.reference}</strong><br>${order.customer_name}<br>${order.city}`);
+
+            bounds.push([order.latitude, order.longitude]);
+        }
+    });
+
+    if (bounds.length > 0) {
+        map.fitBounds(bounds, { padding: [30, 30] });
+    }
+</script>
+
+{% endblock %}

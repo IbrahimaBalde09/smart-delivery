@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+
+{% block content %}
+<h2>Commande {{ order.reference }}</h2>
+
+<div class="card">
+    <p><strong>Client :</strong> {{ order.customer_name }}</p>
+    <p><strong>Téléphone :</strong> {{ order.customer_phone }}</p>
+    <p><strong>Adresse :</strong> {{ order.delivery_address }}, {{ order.delivery_postal_code }} {{ order.delivery_city }}, {{ order.delivery_country }}</p>
+    <p><strong>Coordonnées :</strong> {{ order.latitude }}, {{ order.longitude }}</p>
+    <p><strong>Poids :</strong> {{ order.demand_kg }} kg</p>
+    <p><strong>Volume :</strong> {{ order.volume_m3 }} m³</p>
+    <p><strong>Date :</strong> {{ order.delivery_date }}</p>
+    <p><strong>Fenêtre horaire :</strong> {{ order.time_window_start }} - {{ order.time_window_end }}</p>
+    <p><strong>Temps de service :</strong> {{ order.service_time_minutes }} min</p>
+    <p><strong>Statut :</strong> {{ order.get_status_display }}</p>
+    <p><strong>Dépôt :</strong> {{ order.depot.name }}</p>
+    <p><strong>Notes :</strong> {{ order.notes|default:"-" }}</p>
+</div>
+{% endblock %}

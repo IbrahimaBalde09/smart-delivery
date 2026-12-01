@@ -1,0 +1,197 @@
+{% extends "base.html" %}
+
+{% block content %}
+
+<div class="alert">
+    ✔ Job d’optimisation exécuté avec succès.
+</div>
+
+<section class="panel">
+    <h2>🚚 Job d’optimisation : {{ job.name }}</h2>
+
+    <p>📅 <strong>Date de livraison :</strong> {{ job.delivery_date }}</p>
+    <p>🏢 <strong>Dépôt :</strong> {{ job.depot.name }}</p>
+    <p>📊 <strong>Statut :</strong> {{ job.get_status_display }}</p>
+    <p>⚠️ <strong>Erreur :</strong> {{ job.error_message|default:"-" }}</p>
+</section>
+
+<section class="panel">
+    <h3>⚡ Actions</h3>
+
+    <div class="job-action-buttons">
+        <a class="job-btn job-btn-blue"
+           href="{% url 'routing:optimization_job_export_csv' job.pk %}">
+            📥 Exporter CSV
+        </a>
+
+        <a class="job-btn job-btn-orange"
+           href="{% url 'routing:optimization_job_reset_orders' job.pk %}">
+            🔄 Remettre en attente
+        </a>
+
+        <a class="job-btn job-btn-green"
+           href="{% url 'routing:optimization_job_simulation' job.pk %}">
+            ⏱️ Simulation
+        </a>
+
+        <a class="job-btn job-btn-purple"
+           href="{% url 'routing:optimization_job_rerun' job.pk %}">
+            🚀 Relancer optimisation
+        </a>
+    </div>
+</section>
+
+<section class="panel">
+    <h3>📊 Indicateurs de performance</h3>
+
+    <div class="kpi-grid">
+        <div class="kpi-card">
+            <span class="kpi-label">Distance optimisée</span>
+            <strong>{{ kpi_data.optimized_distance_km }} km</strong>
+        </div>
+
+        <div class="kpi-card">
+            <span class="kpi-label">Distance naïve</span>
+            <strong>{{ kpi_data.naive_distance_km }} km</strong>
+        </div>
+
+        <div class="kpi-card">
+            <span class="kpi-label">Gain distance</span>
+            <strong>{{ kpi_data.saved_distance_km }} km</strong>
+        </div>
+
+        <div class="kpi-card">
+            <span class="kpi-label">Gain relatif</span>
+            <strong>{{ kpi_data.saved_percentage }} %</strong>
+        </div>
+
+        <div class="kpi-card">
+            <span class="kpi-label">Durée totale</span>
+            <strong>{{ kpi_data.total_duration_minutes }} min</strong>
+        </div>
+
+        <div class="kpi-card">
+            <span class="kpi-label">Commandes</span>
+            <strong>{{ kpi_data.total_orders }}</strong>
+        </div>
+
+        <div class="kpi-card">
+            <span class="kpi-label">CO₂ économisé</span>
+            <strong>{{ kpi_data.saved_co2_kg }} kg</strong>
+        </div>
+
+        <div class="kpi-card">
+            <span class="kpi-label">Coût économisé</span>
+            <strong>{{ kpi_data.saved_cost_eur }} €</strong>
+        </div>
+    </div>
+</section>
+
+<section class="panel">
+    <h3>🗺️ Carte des tournées</h3>
+    <div id="map"></div>
+</section>
+
+<section class="panel">
+    <h3>🚛 Détail des tournées</h3>
+
+    {% for route in job.routes.all %}
+        <h4>Route {{ route.sequence_number }} — {{ route.vehicle.name }}</h4>
+
+        <p><strong>Distance :</strong> {{ route.total_distance_km }} km</p>
+        <p><strong>Durée :</strong> {{ route.total_duration_minutes }} min</p>
+        <p><strong>Charge :</strong> {{ route.total_load_kg }} kg</p>
+
+        <table class="premium-table">
+            <thead>
+                <tr>
+                    <th>#</th>
+                    <th>Commande</th>
+                    <th>Client</th>
+                    <th>Ville</th>
+                    <th>Arrivée</th>
+                    <th>Départ</th>
+                </tr>
+            </thead>
+
+            <tbody>
+                {% for stop in route.stops.all %}
+                <tr>
+                    <td>{{ stop.stop_number }}</td>
+                    <td>{{ stop.order.reference }}</td>
+                    <td>{{ stop.order.customer_name }}</td>
+                    <td>{{ stop.order.delivery_city }}</td>
+                    <td>{{ stop.estimated_arrival_time|default:"-" }}</td>
+                    <td>{{ stop.estimated_departure_time|default:"-" }}</td>
+                </tr>
+                {% empty %}
+                <tr>
+                    <td colspan="6">Aucun arrêt.</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    {% empty %}
+        <p>Aucune tournée calculée.</p>
+    {% endfor %}
+</section>
+
+<p>
+    <a class="btn" href="{% url 'routing:optimization_job_list' %}">
+        ← Retour aux optimisations
+    </a>
+</p>
+
+{{ map_data|json_script:"map-data" }}
+
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+<script>
+    const mapData = JSON.parse(document.getElementById("map-data").textContent);
+
+    const map = L.map("map").setView(
+        [mapData.depot.latitude, mapData.depot.longitude],
+        12
+    );
+
+    L.tileLayer("https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png", {
+        maxZoom: 19,
+        attribution: "&copy; OpenStreetMap &copy; CARTO"
+    }).addTo(map);
+
+    const bounds = [];
+
+    L.marker([mapData.depot.latitude, mapData.depot.longitude])
+        .addTo(map)
+        .bindPopup("Dépôt : " + mapData.depot.name);
+
+    bounds.push([mapData.depot.latitude, mapData.depot.longitude]);
+
+    mapData.routes.forEach((route) => {
+        const points = [[mapData.depot.latitude, mapData.depot.longitude]];
+
+        route.stops.forEach((stop) => {
+            L.marker([stop.latitude, stop.longitude])
+                .addTo(map)
+                .bindPopup(stop.reference + " - " + stop.customer_name);
+
+            points.push([stop.latitude, stop.longitude]);
+            bounds.push([stop.latitude, stop.longitude]);
+        });
+
+        points.push([mapData.depot.latitude, mapData.depot.longitude]);
+
+        L.polyline(points, {
+            color: "#2563eb",
+            weight: 5,
+            opacity: 0.8
+        }).addTo(map);
+    });
+
+    if (bounds.length > 1) {
+        map.fitBounds(bounds, { padding: [30, 30] });
+    }
+</script>
+
+{% endblock %}

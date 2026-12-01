@@ -1,0 +1,108 @@
+{% extends "base.html" %}
+
+{% block content %}
+
+<div class="page-header">
+    <div>
+        <span class="eyebrow">Planification nationale</span>
+        <h2>🛰️ Optimisation multi-dépôts</h2>
+        <p>
+            Lance une optimisation automatique pour tous les dépôts actifs disposant
+            de commandes en attente et de véhicules disponibles.
+        </p>
+    </div>
+</div>
+
+<div class="hero-card">
+    <div>
+        <h3>Orchestration des tournées par ville</h3>
+        <p>
+            Sélectionne une date de livraison. Smart Delivery détecte les dépôts concernés,
+            lance les optimisations et consolide les résultats.
+        </p>
+    </div>
+
+    <div class="hero-metrics">
+        <div>
+            <span>Mode</span>
+            <strong>Multi-dépôts</strong>
+        </div>
+        <div>
+            <span>Moteur</span>
+            <strong>OR-Tools</strong>
+        </div>
+        <div>
+            <span>IA</span>
+            <strong>Prévision demande</strong>
+        </div>
+    </div>
+</div>
+
+<div class="card form-card">
+    <form method="post">
+        {% csrf_token %}
+
+        <div class="form-row">
+            <div>
+                <label for="delivery_date">Date de livraison</label>
+                <input type="date" id="delivery_date" name="delivery_date" value="{{ today }}">
+            </div>
+
+            <div class="form-action">
+                <button class="btn" type="submit">
+                    Lancer l’optimisation multi-dépôts
+                </button>
+            </div>
+        </div>
+    </form>
+</div>
+
+{% if results %}
+<div class="section-title">
+    <h3>Résultats des optimisations</h3>
+    <p>{{ results|length }} dépôt(s) traité(s)</p>
+</div>
+
+<div class="card">
+    <table class="pro-table">
+        <thead>
+            <tr>
+                <th>Dépôt</th>
+                <th>Ville</th>
+                <th>Job</th>
+                <th>Statut</th>
+                <th>Commandes</th>
+                <th>Distance</th>
+                <th>Détail</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for item in results %}
+            <tr>
+                <td><strong>{{ item.depot.name }}</strong></td>
+                <td>📍 {{ item.depot.city }}</td>
+                <td>{{ item.job.name }}</td>
+                <td>
+                    {% if item.job.status == "success" %}
+                        <span class="badge badge-success">Succès</span>
+                    {% elif item.job.status == "failed" %}
+                        <span class="badge badge-failed">Échec</span>
+                    {% else %}
+                        <span class="badge badge-pending">{{ item.job.get_status_display }}</span>
+                    {% endif %}
+                </td>
+                <td>{{ item.job.total_assigned_orders }}</td>
+                <td>{{ item.job.total_distance_km|default:"-" }} km</td>
+                <td>
+                    <a class="btn btn-small" href="{% url 'routing:optimization_job_detail' item.job.pk %}">
+                        Voir
+                    </a>
+                </td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+{% endif %}
+
+{% endblock %}

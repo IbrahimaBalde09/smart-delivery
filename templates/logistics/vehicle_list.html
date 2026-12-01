@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+
+{% block content %}
+<h2>Liste des véhicules</h2>
+
+<p><a class="btn" href="{% url 'logistics:vehicle_create' %}">Créer un véhicule</a></p>
+
+<table>
+    <thead>
+        <tr>
+            <th>Nom</th>
+            <th>Immatriculation</th>
+            <th>Capacité (kg)</th>
+            <th>Volume (m³)</th>
+            <th>Max stops</th>
+            <th>Dépôt</th>
+            <th>Disponible</th>
+        </tr>
+    </thead>
+    <tbody>
+        {% for vehicle in vehicles %}
+        <tr>
+            <td>{{ vehicle.name }}</td>
+            <td>{{ vehicle.registration_number }}</td>
+            <td>{{ vehicle.capacity_kg }}</td>
+            <td>{{ vehicle.capacity_volume_m3 }}</td>
+            <td>{{ vehicle.max_stops }}</td>
+            <td>{{ vehicle.depot.name }}</td>
+            <td>{{ vehicle.is_available|yesno:"Oui,Non" }}</td>
+        </tr>
+        {% empty %}
+        <tr>
+            <td colspan="7">Aucun véhicule trouvé.</td>
+        </tr>
+        {% endfor %}
+    </tbody>
+</table>
+{% endblock %}

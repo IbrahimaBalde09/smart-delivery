@@ -1,0 +1,63 @@
+{% extends "base.html" %}
+
+{% block content %}
+
+<section class="panel">
+    <div class="panel-header table-header">
+        <h3>📦 Commandes</h3>
+
+       <div class="order-actions">
+    <a class="order-action-btn order-action-primary" href="{% url 'logistics:order_create' %}">
+        ➕ Nouvelle commande
+    </a>
+
+    <a class="order-action-btn order-action-secondary" href="{% url 'logistics:order_import' %}">
+        📥 Importer CSV
+    </a>
+</div>
+    </div>
+
+    <table class="premium-table">
+        <thead>
+            <tr>
+                <th>Référence</th>
+                <th>Client</th>
+                <th>Ville</th>
+                <th>Date</th>
+                <th>Poids</th>
+                <th>Statut</th>
+                <th>Détail</th>
+            </tr>
+        </thead>
+
+        <tbody>
+            {% for order in orders %}
+            <tr>
+                <td><strong>{{ order.reference }}</strong></td>
+                <td>{{ order.customer_name }}</td>
+                <td>{{ order.delivery_city }}</td>
+                <td>{{ order.delivery_date }}</td>
+                <td>{{ order.demand_kg }} kg</td>
+                <td>
+                    <span class="badge">
+                        {{ order.get_status_display }}
+                    </span>
+                </td>
+                <td>
+                    <a class="btn" href="{% url 'logistics:order_detail' order.pk %}">
+                        Voir
+                    </a>
+                </td>
+            </tr>
+            {% empty %}
+            <tr>
+                <td colspan="7" class="empty-state">
+                    Aucune commande disponible.
+                </td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</section>
+
+{% endblock %}

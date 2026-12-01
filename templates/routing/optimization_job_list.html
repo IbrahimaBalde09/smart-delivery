@@ -1,0 +1,183 @@
+{% extends "base.html" %}
+
+{% block content %}
+
+<div class="container-fluid">
+
+    <!-- SUCCESS MESSAGE -->
+    <div class="alert alert-success mb-4" style="border-radius:12px;">
+        ✔ Job d’optimisation exécuté avec succès.
+    </div>
+
+    <!-- HEADER JOB -->
+    <div class="card shadow-sm mb-4" style="border-radius:16px;">
+        <div class="card-body">
+
+            <h4 class="fw-bold mb-3">
+                🚚 Job d’optimisation : {{ job.name }}
+            </h4>
+
+            <p><strong>📅 Date de livraison :</strong> {{ job.delivery_date }}</p>
+            <p><strong>🏢 Dépôt :</strong> {{ job.depot.name }}</p>
+            <p><strong>📊 Statut :</strong> {{ job.status }}</p>
+            <p><strong>⚠ Erreur :</strong> {{ job.error|default:"-" }}</p>
+
+        </div>
+    </div>
+
+    <!-- ACTIONS -->
+    <div class="card shadow-sm mb-4" style="border-radius:16px;">
+        <div class="card-body">
+
+            <h5 class="fw-bold mb-3">⚡ Actions</h5>
+
+            <div class="d-flex flex-wrap gap-3">
+
+                <a href="#" class="btn btn-primary px-4 py-2">
+                    📥 Exporter CSV
+                </a>
+
+                <a href="#" class="btn btn-warning px-4 py-2">
+                    🔄 Remettre en attente
+                </a>
+
+                <a href="#" class="btn btn-info text-white px-4 py-2">
+                    ⏱ Simulation
+                </a>
+
+                <a href="#" class="btn btn-success px-4 py-2">
+                    🚀 Relancer optimisation
+                </a>
+
+            </div>
+
+        </div>
+    </div>
+
+    <!-- KPI -->
+    <div class="card shadow-sm mb-4" style="border-radius:16px;">
+        <div class="card-body">
+
+            <h5 class="fw-bold mb-3">📊 Indicateurs de performance</h5>
+
+            <div class="row g-3">
+
+                <div class="col-md-4">
+                    <div class="p-3 bg-light rounded">
+                        <small>Distance optimisée</small>
+                        <h5 class="fw-bold">{{ job.total_distance }} km</h5>
+                    </div>
+                </div>
+
+                <div class="col-md-4">
+                    <div class="p-3 bg-light rounded">
+                        <small>Durée totale</small>
+                        <h5 class="fw-bold">{{ job.total_duration }} min</h5>
+                    </div>
+                </div>
+
+                <div class="col-md-4">
+                    <div class="p-3 bg-light rounded">
+                        <small>CO₂ économisé</small>
+                        <h5 class="fw-bold">{{ job.co2_saved|default:"0" }} kg</h5>
+                    </div>
+                </div>
+
+            </div>
+
+        </div>
+    </div>
+
+    <!-- MAP -->
+    <div class="card shadow-sm mb-4" style="border-radius:16px;">
+        <div class="card-body">
+
+            <h5 class="fw-bold mb-3">🗺 Carte des tournées</h5>
+
+            <div id="map" style="height:400px; border-radius:12px;"></div>
+
+        </div>
+    </div>
+
+    <!-- ROUTES -->
+    <div class="card shadow-sm mb-4" style="border-radius:16px;">
+        <div class="card-body">
+
+            <h5 class="fw-bold mb-3">🚚 Détail des tournées</h5>
+
+            {% for route in routes %}
+
+            <div class="mb-4 p-3 border rounded">
+
+                <h6 class="fw-bold">
+                    Route {{ forloop.counter }} — {{ route.vehicle.name }}
+                </h6>
+
+                <p><strong>Distance :</strong> {{ route.distance }} km</p>
+                <p><strong>Durée :</strong> {{ route.duration }} min</p>
+                <p><strong>Charge :</strong> {{ route.load }} kg</p>
+
+                <table class="table mt-3">
+                    <thead>
+                        <tr>
+                            <th>#</th>
+                            <th>Commande</th>
+                            <th>Client</th>
+                            <th>Ville</th>
+                            <th>Arrivée</th>
+                            <th>Départ</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+
+                        {% for stop in route.stops %}
+                        <tr>
+                            <td>{{ forloop.counter }}</td>
+                            <td>{{ stop.order.reference }}</td>
+                            <td>{{ stop.order.customer_name }}</td>
+                            <td>{{ stop.order.delivery_city }}</td>
+                            <td>{{ stop.arrival }}</td>
+                            <td>{{ stop.departure }}</td>
+                        </tr>
+                        {% endfor %}
+
+                    </tbody>
+                </table>
+
+            </div>
+
+            {% endfor %}
+
+        </div>
+    </div>
+
+    <!-- BACK BUTTON (CORRIGÉ) -->
+    <a href="{% url 'routing:optimization_job_list' %}" class="btn btn-outline-primary">
+        ← Retour aux optimisations
+    </a>
+
+</div>
+
+<!-- LEAFLET -->
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+<script>
+    var map = L.map('map').setView([46.6, 2.4], 6);
+
+    // ✅ CORRECTION CARTE (plus de blocage OSM)
+    L.tileLayer("https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png", {
+        maxZoom: 19,
+        attribution: "&copy; OpenStreetMap &copy; CARTO"
+    }).addTo(map);
+
+    {% for route in routes %}
+        {% for stop in route.stops %}
+            L.marker([{{ stop.lat }}, {{ stop.lng }}])
+                .addTo(map)
+                .bindPopup("{{ stop.order.reference }}");
+        {% endfor %}
+    {% endfor %}
+</script>
+
+{% endblock %}

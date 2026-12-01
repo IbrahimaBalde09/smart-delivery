@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <title>Smart Delivery</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+
+    {% load static %}
+    <link rel="stylesheet" href="{% static 'css/styles.css' %}">
+</head>
+
+<body>
+    <aside class="sidebar">
+        <div class="brand">
+            <div class="brand-icon">🚚</div>
+            <div>
+                <h1>Smart Delivery</h1>
+                <p>Plateforme logistique IA</p>
+            </div>
+        </div>
+
+        <nav class="sidebar-nav">
+            <a class="active" href="{% url 'dashboard' %}">▦ Tableau de bord</a>
+
+            <span>GESTION</span>
+            <a href="{% url 'logistics:depot_list' %}">🏢 Dépôts</a>
+            <a href="{% url 'logistics:vehicle_list' %}">🚛 Véhicules</a>
+            <a href="{% url 'logistics:order_list' %}">📦 Commandes</a>
+
+            <span>OPTIMISATION</span>
+            <a href="{% url 'routing:optimization_job_list' %}">⚡ Optimisation</a>
+            <a href="{% url 'routing:multi_depot_optimization' %}">🛰️ Multi-dépôts</a>
+
+            <span>IA</span>
+            <a href="{% url 'routing:demand_prediction' %}">🤖 Prédiction</a>
+        </nav>
+
+        <div class="system-card">
+            <strong>🟢 Système opérationnel</strong>
+            <p>Tous les services sont actifs</p>
+        </div>
+
+        <div class="user-card">
+            <div class="avatar">A</div>
+            <div>
+                <strong>Admin</strong>
+                <p>Administrateur</p>
+            </div>
+        </div>
+    </aside>
+
+    <section class="main">
+        <header class="topbar">
+            <div>
+                <h2>Tableau de bord</h2>
+                <p>Bienvenue sur votre centre de pilotage logistique</p>
+            </div>
+
+            <div class="topbar-right">
+                <input type="text" placeholder="Rechercher...">
+                <span class="bell">🔔</span>
+                <div class="admin-mini">
+                    <div class="avatar-small">A</div>
+                    <div>
+                        <strong>Admin</strong>
+                        <p>Administrateur</p>
+                    </div>
+                </div>
+            </div>
+        </header>
+
+        <main class="content">
+            {% if messages %}
+                {% for message in messages %}
+                    <div class="alert">{{ message }}</div>
+                {% endfor %}
+            {% endif %}
+
+            {% block content %}{% endblock %}
+        </main>
+    </section>
+</body>
+</html>
