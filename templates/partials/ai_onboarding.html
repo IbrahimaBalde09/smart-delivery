@@ -1,0 +1,12 @@
+{% load ui %}
+<div class="onboarding hidden" data-onboarding="{{ key|default:'ai' }}">
+    <span class="kpi-icon">{% icon "sparkles" "lg" %}</span>
+    <div>
+        <h2>{{ title|default:"Nouveau sur l'IA ?" }}</h2>
+        <p>{{ text|default:"Pas besoin d'être expert : l'IA vous prévient à l'avance des livraisons à risque et des commandes à venir, avec des explications simples." }}</p>
+    </div>
+    <div class="row close">
+        <a class="btn btn-primary btn-sm" href="{% url 'routing:ai_guide' %}">Comprendre en 3 minutes</a>
+        <button class="btn btn-sm btn-ghost" type="button" data-dismiss-onboarding aria-label="Masquer ce message">Masquer</button>
+    </div>
+</div>

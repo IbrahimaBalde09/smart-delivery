@@ -1,0 +1,147 @@
+{% extends "base.html" %}
+{% load ui %}
+
+{% block title %}Ma tournée{% endblock %}
+{% block crumbs %}<div class="crumbs"><a href="{% if can_act %}{% url 'accounts:my_routes' %}{% else %}{% url 'tracking:live' %}{% endif %}">{% if can_act %}Mes tournées{% else %}Suivi en direct{% endif %}</a> / Tournée {{ route.sequence_number }}</div>{% endblock %}
+{% block page_title %}{% if can_act %}{% if job.delivery_date == today %}Ma tournée du jour{% else %}Ma tournée du {{ job.delivery_date|date:"l j F" }}{% endif %}{% else %}Tournée {{ route.sequence_number }} du {{ job.delivery_date|date:"l j F" }}{% endif %}{% endblock %}
+{% block page_subtitle %}<p class="topbar-sub"><span class="plate">{{ route.vehicle.registration_number }}</span> {{ route.vehicle.name }} · départ de {{ job.depot.name }}</p>{% endblock %}
+{% block actions %}<a class="btn" href="{% url 'routing:route_sheet' job.pk route.sequence_number %}">{% icon "printer" "sm" %} Feuille de route</a>{% endblock %}
+
+{% block content %}
+<div id="driver" class="driver stack"
+     data-route-url="{% url 'tracking:route_action' route.pk %}"
+     data-route-id="{{ route.pk }}"
+     data-csrf="{{ csrf_token }}"
+     data-can-act="{{ can_act|yesno:'1,0' }}"
+     data-tracking="{% if can_act and route.started_at and not route.finished_at %}1{% else %}0{% endif %}">
+
+    <div class="callout warn hidden" id="offline-banner">{% icon "alert" %}<div><strong>Pas de réseau</strong><span id="offline-text">Vos actions sont gardées sur le téléphone et seront envoyées automatiquement.</span></div></div>
+
+    {# ------------------------------------------------------------- Avancement #}
+    <section class="card">
+        <div class="card-body stack" style="gap:12px">
+            <div class="row-between wrap">
+                <div><span class="trip-label">Avancement</span><strong style="font-size:22px">{{ progress.done }} / {{ progress.total }}</strong> <span class="muted">livraisons traitées</span></div>
+                <div class="row" style="gap:8px">
+                    <span class="badge badge-green">{{ progress.delivered }} livrée{{ progress.delivered|pluralize }}</span>
+                    {% if progress.failed %}<span class="badge badge-red">{{ progress.failed }} échec{{ progress.failed|pluralize }}</span>{% endif %}
+                </div>
+            </div>
+            <div class="bar green"><span style="width:{% widthratio progress.done progress.total 100 %}%"></span></div>
+            {% if can_act %}
+                {% if route.finished_at %}
+                    <div class="callout success">{% icon "check" %}<div><strong>Tournée terminée à {{ route.finished_at|time:"H:i" }}</strong>Merci ! Vous pouvez rentrer au dépôt.</div></div>
+                {% elif not route.started_at %}
+                    <button class="btn btn-primary btn-lg btn-block" type="button" data-route-action="start">{% icon "play" %} Démarrer ma tournée</button>
+                    <p class="muted" style="font-size:12.5px">Au démarrage, votre position est partagée avec le planificateur tant que cette page est ouverte, pour suivre l'avancement et prévenir les clients en cas de retard.</p>
+                {% else %}
+                    <div class="row-between wrap" style="gap:8px">
+                        <span class="muted" style="font-size:12.5px" id="gps-status">{% icon "pin" "sm" %} Position : activation…</span>
+                        {% if progress.done == progress.total %}
+                        <button class="btn btn-primary" type="button" data-route-action="finish">{% icon "check" %} Terminer la tournée</button>
+                        {% endif %}
+                    </div>
+                {% endif %}
+            {% else %}
+                <p class="muted" style="font-size:12.5px">Vue en lecture seule : seul le chauffeur du véhicule peut enregistrer les livraisons.</p>
+            {% endif %}
+        </div>
+    </section>
+
+    {# ------------------------------------------------------------ Liste des arrêts #}
+    {% for row in rows %}
+    {% with stop=row.stop order=row.stop.order %}
+    <section class="card stop {% if stop == next_row.stop %}is-next{% endif %} status-{{ stop.execution_status }}" id="stop-{{ stop.pk }}"
+             data-stop-url="{% url 'tracking:stop_action' stop.pk %}" data-stop-id="{{ stop.pk }}">
+        <div class="card-body stack" style="gap:12px">
+            <div class="row-between" style="align-items:flex-start;gap:12px">
+                <div class="row" style="gap:12px;align-items:flex-start">
+                    <span class="leg-num">{{ stop.stop_number }}</span>
+                    <div>
+                        {% if stop == next_row.stop %}<span class="badge badge-blue plain" style="margin-bottom:4px">Prochaine livraison</span>{% endif %}
+                        <div class="strong" style="font-size:16px">{{ order.customer_name }}</div>
+                        <div style="font-size:14px">{{ row.address }}</div>
+                        <div class="muted" style="font-size:12.5px">{{ order.reference }} · {{ order.demand_kg|fr_number:1 }} kg · créneau {{ order.time_window_label }}</div>
+                    </div>
+                </div>
+                <div class="right">
+                    <span class="trip-label">Prévu</span><strong style="font-size:18px">{{ stop.estimated_arrival_time|time:"H:i" }}</strong>
+                    <div style="margin-top:4px">
+                        {% if stop.execution_status == "delivered" %}<span class="badge badge-green">Livrée {{ stop.completed_at|time:"H:i" }}</span>
+                        {% elif stop.execution_status == "failed" %}<span class="badge badge-red">Échec</span>
+                        {% elif stop.execution_status == "arrived" %}<span class="badge badge-amber">Sur place</span>
+                        {% else %}<span class="badge">À livrer</span>{% endif %}
+                        <span class="badge badge-amber hidden" data-queued>En attente d'envoi</span>
+                    </div>
+                </div>
+            </div>
+
+            {% if stop.execution_status == "failed" %}
+                <p class="muted" style="font-size:12.5px">Raison : {{ reasons|get:stop.failure_reason }}{% if stop.failure_note %} — {{ stop.failure_note }}{% endif %}. La commande est replanifiée.</p>
+            {% elif stop.execution_status == "delivered" and stop.recipient_name %}
+                <p class="muted" style="font-size:12.5px">Remise à {{ stop.recipient_name }}.</p>
+            {% endif %}
+
+            {% if stop.execution_status == "pending" or stop.execution_status == "arrived" %}
+            <div class="row wrap" style="gap:8px">
+                {% if row.gmaps %}<a class="btn" href="{{ row.gmaps }}" target="_blank" rel="noopener">{% icon "route" "sm" %} Itinéraire</a>{% endif %}
+                {% if row.waze %}<a class="btn" href="{{ row.waze }}" target="_blank" rel="noopener">{% icon "pin" "sm" %} Waze</a>{% endif %}
+                {% if order.customer_phone %}<a class="btn" href="tel:{{ order.customer_phone|cut:' ' }}">Appeler</a>{% endif %}
+            </div>
+            {% if can_act and route.started_at and not route.finished_at %}
+            <div class="row wrap action-row" style="gap:8px">
+                {% if stop.execution_status == "pending" %}
+                <button class="btn btn-lg" type="button" data-stop-action="arrive">{% icon "pin" %} Je suis arrivé</button>
+                {% endif %}
+                <button class="btn btn-primary btn-lg" type="button" data-open="deliver">{% icon "check" %} Livré</button>
+                <button class="btn btn-danger btn-lg" type="button" data-open="fail">{% icon "x" %} Échec</button>
+            </div>
+            {% endif %}
+            {% endif %}
+        </div>
+    </section>
+    {% endwith %}
+    {% empty %}
+    <div class="card"><div class="empty">Aucun arrêt sur cette tournée.</div></div>
+    {% endfor %}
+</div>
+
+{# ---------------------------------------------------------------- Fenêtres #}
+<dialog class="sheet-dialog" id="dlg-deliver">
+    <form method="dialog" class="stack" style="gap:14px" id="form-deliver">
+        <h2>Confirmer la livraison</h2>
+        <div class="field"><label for="recipient">Nom de la personne qui réceptionne (facultatif)</label><input class="input" id="recipient" name="recipient" maxlength="120" autocomplete="off"></div>
+        <div class="field">
+            <label>Signature du client</label>
+            <canvas class="signature-pad" width="600" height="220" aria-label="Zone de signature"></canvas>
+            <button class="btn btn-sm btn-ghost" type="button" data-clear-signature style="align-self:flex-start">Effacer la signature</button>
+        </div>
+        <div class="field"><label for="photo-deliver">Photo du colis déposé (facultatif)</label><input class="input" id="photo-deliver" type="file" name="photo" accept="image/*" capture="environment"></div>
+        <p class="error hidden" data-error></p>
+        <div class="form-actions"><button class="btn" value="cancel" type="button" data-close>Annuler</button><button class="btn btn-primary btn-lg" type="submit">{% icon "check" %} Valider la livraison</button></div>
+    </form>
+</dialog>
+
+<dialog class="sheet-dialog" id="dlg-fail">
+    <form method="dialog" class="stack" style="gap:14px" id="form-fail">
+        <h2>Livraison impossible</h2>
+        <div class="field"><label>Pourquoi ?</label>
+            <div class="stack" style="gap:8px">
+            {% for value, label in reasons.items %}
+                <label class="choice-line"><input type="radio" name="reason" value="{{ value }}" required> {{ label }}</label>
+            {% endfor %}
+            </div>
+        </div>
+        <div class="field"><label for="note">Précision (facultatif)</label><input class="input" id="note" name="note" maxlength="300" placeholder="Ex. : sonnette en panne, rappeler après 14 h"></div>
+        <div class="field"><label for="photo-fail">Photo (porte fermée, avis de passage…) (facultatif)</label><input class="input" id="photo-fail" type="file" name="photo" accept="image/*" capture="environment"></div>
+        <p class="muted" style="font-size:12.5px">La commande sera automatiquement replanifiée pour le prochain jour ouvré.</p>
+        <p class="error hidden" data-error></p>
+        <div class="form-actions"><button class="btn" type="button" data-close>Annuler</button><button class="btn btn-danger btn-lg" type="submit">Enregistrer l'échec</button></div>
+    </form>
+</dialog>
+{% endblock %}
+
+{% block scripts %}
+{% load static %}
+<script src="{% static 'js/driver.js' %}?v={{ asset_version }}"></script>
+{% endblock %}

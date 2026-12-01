@@ -1,0 +1,184 @@
+{% extends "base.html" %}
+{% load ui l10n %}
+
+{% block title %}Centre IA{% endblock %}
+{% block page_title %}Centre IA{% endblock %}
+{% block page_subtitle %}<p class="topbar-sub">Ce que l'intelligence artificielle sait prévoir pour vous, et à quel point elle est fiable.</p>{% endblock %}
+{% block actions %}
+    <a class="btn" href="{% url 'routing:ai_guide' %}">{% icon "info" %} Comprendre l'IA</a>
+    {% if is_admin %}
+    <form class="inline" method="post" action="{% url 'routing:ai_retrain' %}">
+        {% csrf_token %}
+        <button class="btn btn-primary" type="submit" {% if training %}disabled{% endif %}
+                title="L'IA réapprend à partir des livraisons les plus récentes (≈ 1 minute)">{% icon "refresh" %} {% if training %}Mise à jour en cours…{% else %}Mettre à jour l'IA{% endif %}</button>
+    </form>
+    {% endif %}
+{% endblock %}
+
+{% block content %}
+{% include "partials/ai_onboarding.html" with key="ai-center" %}
+
+{% if training %}
+<div class="callout info"><div class="spinner" style="width:20px;height:20px;border-width:3px;margin:0"></div><div><strong>L'IA est en train d'apprendre</strong>Elle relit toutes les livraisons passées pour se mettre à jour (environ 1 minute). Cette page se rafraîchit toute seule.</div></div>
+{% endif %}
+
+<section class="kpis">
+    <div class="kpi hero">
+        <div class="kpi-top">Livraisons étudiées par l'IA <span class="kpi-icon">{% icon "layers" %}</span></div>
+        <div class="kpi-value">{{ history.deliveries|fr_number }}</div>
+        <div class="kpi-foot">C'est son « expérience » : plus il y en a, plus elle est précise.{% if history.field %} Dont <strong>{{ history.field|fr_number }}</strong> enregistrées par les chauffeurs.{% else %} Les livraisons validées par les chauffeurs s'y ajoutent automatiquement.{% endif %}</div>
+    </div>
+    <div class="kpi">
+        <div class="kpi-top"><span>Retards dans le passé {% help "Part des livraisons passées arrivées avec plus de 15 minutes de retard, ou après la fin du créneau du client." %}</span><span class="kpi-icon amber">{% icon "clock" %}</span></div>
+        <div class="kpi-value">{{ history.late_rate|pct }}</div>
+        <div class="kpi-foot">soit {{ history.late_rate|chance }} par livraison</div>
+    </div>
+    <div class="kpi">
+        <div class="kpi-top"><span>Échecs dans le passé {% help "Part des livraisons passées qui n'ont pas pu être faites : client absent, magasin fermé, colis refusé, accès impossible." %}</span><span class="kpi-icon red">{% icon "alert" %}</span></div>
+        <div class="kpi-value">{{ history.failure_rate|pct:1 }}</div>
+        <div class="kpi-foot">soit {{ history.failure_rate|chance }} par livraison</div>
+    </div>
+    <div class="kpi">
+        <div class="kpi-top"><span>Dernière mise à jour {% help "Date à laquelle l'IA a appris pour la dernière fois. Mettez-la à jour régulièrement (par exemple chaque semaine) pour qu'elle tienne compte des livraisons récentes." %}</span><span class="kpi-icon green">{% icon "refresh" %}</span></div>
+        <div class="kpi-value" style="font-size:20px">{% if records.late %}{{ records.late.trained_at|date:"d/m/Y" }}{% else %}Jamais{% endif %}</div>
+        <div class="kpi-foot">{% if records.late %}à {{ records.late.trained_at|date:"H:i" }}{% else %}Cliquez sur « Mettre à jour l'IA »{% endif %}</div>
+    </div>
+</section>
+
+<div class="section-title"><h2>Ce que l'IA sait prévoir</h2></div>
+<section class="grid grid-2">
+{% for card in cards %}
+    {% with r=card.record g=card.guide v=card.verdict %}
+    <div class="card">
+        <div class="card-head">
+            <div class="row"><span class="kpi-icon {{ g.tone }}">{% icon g.icon %}</span><h2>{{ g.question }}</h2></div>
+            {% if not r %}<span class="badge badge-amber">Pas encore prête</span>{% endif %}
+        </div>
+        <div class="card-body stack" style="gap:14px">
+            <p style="font-size:13.5px">{{ g.what }}</p>
+
+            {% if v %}
+            <div class="verdict">
+                <div class="verdict-score">{% stars v.stars %}<strong>{{ v.label }}</strong><span class="muted" style="font-size:11px">fiabilité</span></div>
+                <p>{{ v.sentence }}</p>
+            </div>
+            {% endif %}
+
+            <div class="example"><strong>Exemple :</strong> {{ g.example }}</div>
+            <p style="font-size:13px"><strong>Ce que vous pouvez faire :</strong> <span class="muted">{{ g.action }}</span></p>
+            <a class="btn btn-sm" style="align-self:flex-start" href="{% url g.where.0 %}">{{ g.where.1 }} {% icon "arrow-right" "sm" %}</a>
+
+            {% if r %}
+            <details class="tech">
+                <summary>Détails techniques (pour les curieux et les experts)</summary>
+                <div class="stack" style="gap:14px">
+                    <p class="muted" style="font-size:12.5px">Modèle « {{ r.title }} » v{{ r.version }}, mis à jour le {{ r.trained_at|date:"d/m/Y H:i" }}.
+                        Appris sur {{ r.train_size|fr_number }} exemples, puis noté sur {{ r.test_size|fr_number }} exemples des 4 dernières semaines qu'il n'avait jamais vus.</p>
+                    <div class="grid grid-3" style="gap:10px">
+                    {% if r.metrics.auc %}
+                        <div style="padding:8px 10px;background:var(--surface-2);border-radius:10px"><span class="muted" style="font-size:11.5px">AUC {% help "Capacité à classer les cas à risque avant les autres. 0,5 = hasard, 1 = parfait." %}</span><strong style="display:block;font-size:18px">{{ r.metrics.auc|fr_number:3 }}</strong></div>
+                        <div style="padding:8px 10px;background:var(--surface-2);border-radius:10px"><span class="muted" style="font-size:11.5px">Précision moy. {% help "Average precision : qualité des alertes quand on remonte la liste des cas jugés les plus risqués." %}</span><strong style="display:block;font-size:18px">{{ r.metrics.average_precision|fr_number:2 }}</strong></div>
+                        <div style="padding:8px 10px;background:var(--surface-2);border-radius:10px"><span class="muted" style="font-size:11.5px">Brier {% help "Justesse des probabilités annoncées (plus c'est bas, mieux c'est)." %}</span><strong style="display:block;font-size:18px">{{ r.metrics.brier|fr_number:3 }}</strong></div>
+                    {% else %}
+                        <div style="padding:8px 10px;background:var(--surface-2);border-radius:10px"><span class="muted" style="font-size:11.5px">Erreur moyenne (MAE)</span><strong style="display:block;font-size:18px">{{ r.metrics.mae|fr_number:1 }} min</strong></div>
+                        <div style="padding:8px 10px;background:var(--surface-2);border-radius:10px"><span class="muted" style="font-size:11.5px">Sans IA ({{ r.metrics.baseline }})</span><strong style="display:block;font-size:18px">{{ r.metrics.mae_baseline|fr_number:1 }} min</strong></div>
+                        <div style="padding:8px 10px;background:var(--surface-2);border-radius:10px"><span class="muted" style="font-size:11.5px">Gain</span><strong style="display:block;font-size:18px;color:var(--green)">−{{ r.metrics.improvement_pct|fr_number:0 }} %</strong></div>
+                    {% endif %}
+                    </div>
+                    {% if r.metrics.calibration %}
+                        <div><div class="muted" style="font-size:12px;margin-bottom:6px">Les probabilités annoncées sont-elles justes ? Chaque point compare la probabilité prédite à ce qui s'est réellement passé. Sur la diagonale = parfait.</div><div class="chart-box sm" style="height:180px"><canvas data-calibration="{{ card.name }}"></canvas></div></div>
+                    {% endif %}
+                    {% if r.metrics.daily %}
+                        <div><div class="muted" style="font-size:12px;margin-bottom:6px">Commandes par jour sur les 4 dernières semaines : prévision de l'IA vs réalité</div><div class="chart-box sm" style="height:180px"><canvas data-daily="{{ card.name }}"></canvas></div></div>
+                    {% endif %}
+                    <div>
+                        <div class="muted" style="font-size:12px;margin-bottom:8px">Ce qui compte le plus pour l'IA dans cette prévision</div>
+                        {% localize off %}
+                        {% for imp in r.details.importances|slice:":5" %}
+                        <div style="margin-bottom:7px">
+                            <div class="row-between" style="font-size:12.5px;margin-bottom:3px"><span>{{ imp.feature }}</span><span class="num muted">{{ imp.importance }} %</span></div>
+                            <div class="bar"><span style="width:{{ imp.importance }}%"></span></div>
+                        </div>
+                        {% endfor %}
+                        {% endlocalize %}
+                    </div>
+                </div>
+            </details>
+            {% endif %}
+        </div>
+    </div>
+    {% endwith %}
+{% endfor %}
+    <div class="card">
+        <div class="card-head"><div class="row"><span class="kpi-icon sky">{% icon "chart" %}</span><h2>Quel volume dans les 2 semaines ?</h2></div></div>
+        <div class="card-body stack" style="gap:14px">
+            <p style="font-size:13.5px">L'IA prolonge la tendance des mois passés (jours de la semaine, saisons, fêtes) pour annoncer le nombre de commandes jour par jour, avec une fourchette.</p>
+            {% if demand_verdict %}
+            <div class="verdict"><div class="verdict-score">{% stars demand_verdict.stars %}<strong>{{ demand_verdict.label }}</strong><span class="muted" style="font-size:11px">fiabilité</span></div>
+                <p>Elle se trompe en moyenne de <strong>{{ demand.backtest.mape|fr_number:0 }} %</strong> sur le nombre de commandes d'une journée, testé sur les 4 dernières semaines.</p></div>
+            {% endif %}
+            <p style="font-size:13px"><strong>Ce que vous pouvez faire :</strong> <span class="muted">prévoir des véhicules en renfort les jours chargés.</span></p>
+            <a class="btn btn-sm" style="align-self:flex-start" href="{% url 'routing:demand_prediction' %}">Voir la prévision {% icon "arrow-right" "sm" %}</a>
+        </div>
+    </div>
+</section>
+
+<div class="callout info">
+    {% icon "info" %}
+    <div><strong>Bon à savoir</strong>
+        L'IA ne décide rien à votre place : elle signale et conseille. Les notes de fiabilité sont calculées comme un examen surprise, sur les 4 dernières semaines, que l'IA n'avait jamais vues.
+        Dans cette démonstration, l'historique des livraisons est simulé ; avec vos vraies données, l'IA apprendra vos propres habitudes.
+        <a href="{% url 'routing:ai_guide' %}">En savoir plus</a>.
+    </div>
+</div>
+
+{{ charts|json_script:"charts-data" }}
+{% endblock %}
+
+{% block scripts %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<script>
+(function () {
+    SD.setupCharts();
+    const charts = SD.data("charts-data");
+    const drawn = new Set();
+    function draw(root) {
+        root.querySelectorAll("[data-calibration]").forEach((canvas) => {
+            if (drawn.has(canvas)) return; drawn.add(canvas);
+            const c = charts[canvas.dataset.calibration].calibration;
+            const max = Math.min(1, Math.max(...c.predicted, ...c.observed) * 1.1);
+            new Chart(canvas, {
+                type: "scatter",
+                data: { datasets: [
+                    { label: "Parfait", type: "line", data: [{ x: 0, y: 0 }, { x: max, y: max }], borderColor: "#cbd5e1", borderDash: [4, 4], pointRadius: 0, borderWidth: 1.5 },
+                    { label: "IA", data: c.predicted.map((p, i) => ({ x: p, y: c.observed[i] })), backgroundColor: SD.colors.brand, pointRadius: 4.5 },
+                ] },
+                options: {
+                    plugins: { legend: { display: false }, tooltip: { callbacks: { label: (ctx) => ` annoncé ${(ctx.parsed.x * 100).toFixed(0)} % · réel ${(ctx.parsed.y * 100).toFixed(0)} %` } } },
+                    scales: {
+                        x: { min: 0, max, title: { display: true, text: "Chance annoncée par l'IA" }, ticks: { callback: (v) => Math.round(v * 100) + " %" } },
+                        y: { min: 0, max, title: { display: true, text: "Ce qui s'est passé" }, ticks: { callback: (v) => Math.round(v * 100) + " %" } },
+                    },
+                },
+            });
+        });
+        root.querySelectorAll("[data-daily]").forEach((canvas) => {
+            if (drawn.has(canvas)) return; drawn.add(canvas);
+            const d = charts[canvas.dataset.daily].daily;
+            new Chart(canvas, {
+                type: "line",
+                data: { labels: d.days.map(SD.shortDate), datasets: [
+                    { label: "Réalité", data: d.actual, borderColor: SD.colors.text, backgroundColor: SD.colors.text, borderWidth: 1.5, pointRadius: 2 },
+                    { label: "IA", data: d.predicted, borderColor: SD.colors.brand, backgroundColor: SD.colors.brand, borderWidth: 2, pointRadius: 0 },
+                    { label: "Comme la semaine dernière", data: d.naive, borderColor: "#f59e0b", backgroundColor: "#f59e0b", borderDash: [4, 4], borderWidth: 1.3, pointRadius: 0 },
+                ] },
+                options: { interaction: { mode: "index", intersect: false }, scales: { x: { grid: { display: false }, ticks: { maxTicksLimit: 7 } }, y: { beginAtZero: true } } },
+            });
+        });
+    }
+    // Les graphiques sont dessinés à l'ouverture des détails (sinon ils n'ont pas de taille).
+    document.querySelectorAll("details.tech").forEach((d) => d.addEventListener("toggle", () => d.open && draw(d)));
+    {% if training %}setTimeout(() => window.location.reload(), 5000);{% endif %}
+})();
+</script>
+{% endblock %}

@@ -1,0 +1,31 @@
+{% load static ui %}{% if user.is_authenticated %}
+<div class="assistant no-print" id="assistant"
+     data-ask-url="{% url 'assistant:ask' %}"
+     data-suggest-url="{% url 'assistant:suggestions' %}"
+     data-page="{{ nav_section }}"
+     data-user="{{ user.pk }}"
+     data-csrf="{{ csrf_token }}">
+    <button class="assistant-fab" type="button" aria-expanded="false" aria-controls="assistant-panel" title="Poser une question à l'assistant">
+        {% icon "sparkles" %}<span>Une question ?</span>
+    </button>
+    <section class="assistant-panel" id="assistant-panel" role="dialog" aria-label="Assistant Smart Delivery" hidden>
+        <header class="assistant-head">
+            <div class="row" style="gap:10px">
+                <span class="kpi-icon">{% icon "sparkles" %}</span>
+                <div><strong>Assistant</strong><span class="assistant-sub">Réponses sur l'utilisation de Smart Delivery</span></div>
+            </div>
+            <div class="row" style="gap:2px">
+                <button type="button" class="btn btn-sm btn-ghost" data-assistant-clear title="Nouvelle conversation">{% icon "refresh" "sm" %}</button>
+                <button type="button" class="btn btn-sm btn-ghost" data-assistant-close title="Fermer" aria-label="Fermer l'assistant">✕</button>
+            </div>
+        </header>
+        <div class="assistant-log" aria-live="polite"></div>
+        <div class="assistant-chips"></div>
+        <form class="assistant-form">
+            <input class="input" type="text" name="q" maxlength="500" autocomplete="off" placeholder="Écrivez votre question…" aria-label="Votre question">
+            <button class="btn btn-primary" type="submit" aria-label="Envoyer">{% icon "arrow-right" "sm" %}</button>
+        </form>
+    </section>
+</div>
+<script src="{% static 'js/assistant.js' %}?v={{ asset_version }}" defer></script>
+{% endif %}

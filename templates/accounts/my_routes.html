@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% load ui %}
+
+{% block title %}Mes tournées{% endblock %}
+{% block page_title %}Bonjour {{ user.first_name|default:user.username }}{% endblock %}
+{% block page_subtitle %}<p class="topbar-sub">{{ today|date:"l j F Y"|capfirst }} · vos tournées et feuilles de route</p>{% endblock %}
+
+{% block content %}
+{% if not vehicles %}
+    <div class="callout warn">{% icon "alert" %}<div><strong>Aucun véhicule ne vous est attribué</strong>Demandez à un administrateur de vous associer à votre véhicule pour voir vos tournées.</div></div>
+{% else %}
+    <p class="muted" style="font-size:13px">Véhicule{{ vehicles|length|pluralize }} :
+        {% for v in vehicles %}<span class="plate" style="margin:0 4px">{{ v.registration_number }}</span>{{ v.name }}{% if not forloop.last %}, {% endif %}{% endfor %}
+    </p>
+
+    {% for route in routes %}
+    {% with job=route.optimization_job %}
+    <a class="card" href="{% url 'tracking:driver_route' route.pk %}" style="display:block;color:inherit">
+        <div class="card-body row-between wrap" style="gap:16px">
+            <div class="row" style="gap:14px">
+                <span class="kpi-icon {% if job.delivery_date == today %}green{% endif %}" style="width:44px;height:44px">{% icon "truck" "lg" %}</span>
+                <div>
+                    <div class="row" style="gap:8px">
+                        <h2 style="font-size:17px">{% if job.delivery_date == today %}Aujourd'hui{% else %}{{ job.delivery_date|date:"l j F"|capfirst }}{% endif %}</h2>
+                        {% if job.delivery_date == today %}<span class="badge badge-green">En cours</span>{% elif job.delivery_date < today %}<span class="badge">Passée</span>{% else %}<span class="badge badge-blue">À venir</span>{% endif %}
+                    </div>
+                    <p class="muted" style="font-size:13px">{{ route.vehicle.name }} · départ de {{ job.depot.name }}</p>
+                </div>
+            </div>
+            <div class="row wrap" style="gap:22px">
+                <div><span class="trip-label">Départ</span><strong style="font-size:18px">{{ route.start_time|time:"H:i" }}</strong></div>
+                <div><span class="trip-label">Retour</span><strong style="font-size:18px">{{ route.end_time|time:"H:i" }}</strong></div>
+                <div><span class="trip-label">Livraisons</span><strong style="font-size:18px">{{ route.stops.all|length }}</strong></div>
+                <div><span class="trip-label">Distance</span><strong style="font-size:18px">{{ route.total_distance_km|fr_number:0 }} km</strong></div>
+                <span class="btn btn-primary">{% if route.finished_at %}Voir le résumé{% elif route.started_at %}Continuer ma tournée{% elif job.delivery_date == today %}Commencer ma tournée{% else %}Voir la tournée{% endif %} {% icon "arrow-right" "sm" %}</span>
+            </div>
+        </div>
+    </a>
+    {% endwith %}
+    {% empty %}
+    <div class="card"><div class="empty">{% icon "route" %}<h3>Pas de tournée planifiée</h3><p>Vos tournées apparaîtront ici dès que le planificateur les aura calculées.</p></div></div>
+    {% endfor %}
+{% endif %}
+{% endblock %}

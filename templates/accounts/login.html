@@ -1,0 +1,44 @@
+{% load static ui %}<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Connexion · Smart Delivery</title>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="{% static 'css/styles.css' %}?v={{ asset_version }}">
+</head>
+<body>
+{% include "partials/icons.html" %}
+<main class="auth-page">
+    <div class="auth-card">
+        <div class="brand">
+            <span class="brand-mark">{% icon "route" %}</span>
+            <span><span class="brand-name">Smart Delivery</span><br><span class="brand-sub">Optimisation de tournées</span></span>
+        </div>
+        <h1 style="font-size:20px">Connexion</h1>
+        <p class="muted" style="margin:4px 0 18px;font-size:13px">Planificateurs, chauffeurs et administrateurs : connectez-vous avec l'identifiant fourni par votre administrateur.</p>
+
+        {% if form.errors %}
+            <div class="callout danger" style="margin-bottom:14px">{% icon "alert" %}<div>{% for e in form.non_field_errors %}{{ e }}{% endfor %}</div></div>
+        {% elif next and user.is_authenticated %}
+            <div class="callout warn" style="margin-bottom:14px">{% icon "alert" %}<div>Votre compte n'a pas accès à cette page.</div></div>
+        {% endif %}
+
+        <form method="post" class="stack" style="gap:14px" novalidate>
+            {% csrf_token %}
+            <div class="field">
+                <label for="{{ form.username.id_for_label }}">{{ form.username.label }}</label>
+                {{ form.username }}
+            </div>
+            <div class="field">
+                <label for="{{ form.password.id_for_label }}">Mot de passe</label>
+                {{ form.password }}
+            </div>
+            <input type="hidden" name="next" value="{{ next }}">
+            <button class="btn btn-primary btn-lg btn-block" type="submit">Se connecter</button>
+        </form>
+        <p class="faint" style="margin-top:16px;font-size:12px;text-align:center">Mot de passe oublié ? Demandez à un administrateur de le réinitialiser.</p>
+    </div>
+</main>
+</body>
+</html>

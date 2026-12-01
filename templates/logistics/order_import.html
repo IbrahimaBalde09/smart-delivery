@@ -1,30 +1,38 @@
 {% extends "base.html" %}
+{% load ui %}
+
+{% block title %}Importer des commandes{% endblock %}
+{% block crumbs %}<div class="crumbs"><a href="{% url 'logistics:order_list' %}">Commandes</a> / Import</div>{% endblock %}
+{% block page_title %}Importer des commandes{% endblock %}
+{% block page_subtitle %}<p class="topbar-sub">Fichier CSV (séparateur « , » ou « ; », UTF-8). Les références existantes sont mises à jour.</p>{% endblock %}
 
 {% block content %}
-<h2>Importer des commandes</h2>
-
-<div class="card">
-    <p>
-        Importez un fichier CSV contenant vos commandes de livraison.
-    </p>
-
-    <p>
-        Colonnes attendues :
-        <code>reference, customer_name, customer_phone, delivery_address, delivery_city,
-        delivery_postal_code, delivery_country, latitude, longitude, demand_kg,
-        volume_m3, service_time_minutes, delivery_date, time_window_start,
-        time_window_end, depot_id</code>
-    </p>
-</div>
-
-<form method="post" enctype="multipart/form-data">
-    {% csrf_token %}
-    {{ form.as_p }}
-
-    <button class="btn" type="submit">Importer</button>
-</form>
-
-<p>
-    <a href="{% url 'logistics:order_list' %}">Retour aux commandes</a>
-</p>
+<section class="grid grid-main">
+    <div class="card">
+        <form method="post" enctype="multipart/form-data" class="card-body stack">
+            {% csrf_token %}
+            <div class="field">
+                <label for="{{ form.csv_file.id_for_label }}">{{ form.csv_file.label }}</label>
+                {{ form.csv_file }}
+                {% for e in form.csv_file.errors %}<span class="error">{{ e }}</span>{% endfor %}
+            </div>
+            <div class="callout info">{% icon "pin" %}<div><strong>Géocodage automatique</strong>Les lignes sans latitude/longitude sont géocodées via l'API Adresse (data.gouv.fr).</div></div>
+            <div class="form-actions"><button class="btn btn-primary" type="submit">{% icon "upload" %} Importer</button></div>
+            {% if errors %}
+            <div class="callout danger">{% icon "alert" %}<div><strong>Lignes en erreur</strong>{% for e in errors %}<div>{{ e }}</div>{% endfor %}</div></div>
+            {% endif %}
+        </form>
+    </div>
+    <div class="card">
+        <div class="card-head"><div><h2>Format attendu</h2><p>Colonnes (l'ordre n'importe pas)</p></div></div>
+        <div class="card-body stack" style="gap:12px">
+            <div class="tag-list">{% for c in columns %}<code>{{ c }}</code>{% endfor %}</div>
+            <p class="muted" style="font-size:12.5px">Dates au format <code>AAAA-MM-JJ</code>, heures <code>HH:MM</code>. <code>depot_id</code> doit correspondre à un dépôt :</p>
+            <table class="table table-compact">
+                <thead><tr><th>depot_id</th><th>Dépôt</th></tr></thead>
+                <tbody>{% for d in depots %}<tr><td class="mono">{{ d.pk }}</td><td>{{ d.name }}</td></tr>{% endfor %}</tbody>
+            </table>
+        </div>
+    </div>
+</section>
 {% endblock %}

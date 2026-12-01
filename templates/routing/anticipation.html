@@ -1,0 +1,120 @@
+{% extends "base.html" %}
+{% load ui l10n %}
+
+{% block title %}Commandes probables{% endblock %}
+{% block head_extra %}<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">{% endblock %}
+{% block page_title %}Commandes probables{% endblock %}
+{% block page_subtitle %}<p class="topbar-sub">Ce qui est déjà commandé, et ce que l'IA s'attend à recevoir d'ici le jour J, client par client.</p>{% endblock %}
+{% block actions %}
+<form method="get" class="row wrap">
+    <select class="input" name="depot" onchange="this.form.submit()" style="height:36px;width:auto">
+        {% for d in depots %}<option value="{{ d.pk }}" {% if depot and depot.pk == d.pk %}selected{% endif %}>{{ d.name }}</option>{% endfor %}
+    </select>
+    <select class="input" name="date" onchange="this.form.submit()" style="height:36px;width:auto">
+        {% for day in days %}<option value="{{ day|date:'Y-m-d' }}" {% if day == target %}selected{% endif %}>{{ day|date:"l j F"|capfirst }}</option>{% endfor %}
+    </select>
+</form>
+{% endblock %}
+
+{% block content %}
+{% if not result %}
+    <div class="callout warn">{% icon "alert" %}<div><strong>Modèle non disponible</strong>Entraînez les modèles depuis le <a href="{% url 'routing:ai_center' %}">Centre IA</a> (ou <code>python manage.py train_models</code>).</div></div>
+{% else %}
+{% include "partials/ai_onboarding.html" with key="anticipation" title="Comment lire cette page ?" text="Certaines commandes sont déjà arrivées ; d'autres arriveront d'ici le jour choisi. L'IA connaît les habitudes de chaque client (« commande souvent le mardi ») et estime qui va commander. Vous savez ainsi à l'avance combien de livraisons préparer, et dans quels quartiers." %}
+<section class="kpis">
+    <div class="kpi hero">
+        <div class="kpi-top"><span>Volume attendu le {{ target|date:"d/m" }} {% help "Commandes déjà reçues + commandes que l'IA s'attend encore à recevoir. La fourchette indique les valeurs basse et haute les plus plausibles (8 cas sur 10)." %}</span><span class="kpi-icon">{% icon "sparkles" %}</span></div>
+        <div class="kpi-value">{{ result.expected_total|floatformat:0 }}<small>commandes</small></div>
+        <div class="kpi-foot">Intervalle 80 % : {{ result.interval.0 }} – {{ result.interval.1 }}</div>
+    </div>
+    <div class="kpi">
+        <div class="kpi-top">Déjà reçues <span class="kpi-icon green">{% icon "check" %}</span></div>
+        <div class="kpi-value">{{ result.booked }}</div>
+        <div class="kpi-foot">Commandes enregistrées pour ce jour</div>
+    </div>
+    <div class="kpi">
+        <div class="kpi-top"><span>Encore attendues {% help "Si 10 clients ont chacun 1 chance sur 2 de commander, on s'attend à environ 5 commandes : c'est ce calcul que fait l'IA, client par client." %}</span><span class="kpi-icon amber">{% icon "calendar" %}</span></div>
+        <div class="kpi-value">+{{ result.expected_extra|floatformat:0 }}</div>
+        <div class="kpi-foot">D'après les habitudes de {{ result.known_customers }} clients · dans {{ result.horizon }} jour{{ result.horizon|pluralize }}</div>
+    </div>
+    <div class="kpi">
+        <div class="kpi-top"><span>Autre méthode, pour comparer {% help "Une seconde prévision, basée sur la tendance globale du dépôt plutôt que sur chaque client. Si les deux chiffres sont proches, la prévision est solide ; s'ils s'écartent, prévoyez une marge." %}</span><span class="kpi-icon sky">{% icon "chart" %}</span></div>
+        <div class="kpi-value">{% if depot_forecast %}{{ depot_forecast.p50|floatformat:0 }}{% else %}—{% endif %}</div>
+        <div class="kpi-foot">Tendance globale du dépôt (jours, saisons)</div>
+    </div>
+</section>
+
+<section class="grid grid-main">
+    <div class="card">
+        <div class="card-head"><div><h2>Demande attendue par quartier</h2><p>Taille du cercle = volume total attendu · couleur pleine = déjà reçu</p></div></div>
+        <div class="card-body flush" style="margin-top:14px"><div id="map" class="map"></div></div>
+    </div>
+    <div class="card">
+        <div class="card-head"><div><h2>Par quartier</h2></div></div>
+        <div class="card-body flush table-wrap" style="margin-top:10px">
+            <table class="table table-compact">
+                <thead><tr><th>Quartier</th><th class="right">Reçues</th><th class="right">Attendues</th><th class="right">Total</th></tr></thead>
+                <tbody>
+                {% for z in result.zones %}
+                    <tr><td><span class="strong">{{ z.postal_code }}</span> <span class="muted">{{ z.city }}</span></td><td class="right num">{{ z.booked }}</td><td class="right num">+{{ z.expected|fr_number:1 }}</td><td class="right num strong">{{ z.total|fr_number:1 }}</td></tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</section>
+
+<section class="card">
+    <div class="card-head"><div><h2>Clients qui vont probablement commander</h2><p>Ils n'ont pas encore commandé pour ce jour, mais leurs habitudes laissent penser qu'ils vont le faire. Du plus probable au moins probable.</p></div></div>
+    <div class="card-body flush table-wrap" style="margin-top:12px">
+        <table class="table table-compact">
+            <thead><tr><th>Client</th><th>Quartier</th><th>Va-t-il commander ?</th><th>Commande souvent le</th><th>Créneau habituel</th><th class="right">Poids moyen</th><th class="right">Commandes</th><th>Dernière</th></tr></thead>
+            <tbody>
+            {% for row in result.customers %}
+                <tr>
+                    <td><div class="strong">{{ row.customer.name }}</div><div class="muted mono" style="font-size:11.5px">{{ row.customer.code }}</div></td>
+                    <td>{{ row.customer.postal_code }} <span class="muted">{{ row.customer.city }}</span></td>
+                    <td title="{{ row.probability|chance|capfirst }}"><div class="strong" style="font-size:12.5px">{{ row.probability|likelihood }}</div><span class="prob"><span class="bar {% if row.probability >= 0.6 %}green{% elif row.probability >= 0.3 %}amber{% endif %}"><span style="width:{{ row.probability|pct_int }}%"></span></span>{{ row.probability|pct }}</span></td>
+                    <td>{{ row.usual_days|default:"—" }}</td>
+                    <td class="nowrap">{{ row.usual_window }}</td>
+                    <td class="right num">{{ row.expected_kg|fr_number }} kg</td>
+                    <td class="right num">{{ row.orders }}</td>
+                    <td class="nowrap">{{ row.last_order|date:"d/m"|default:"—" }}</td>
+                </tr>
+            {% empty %}
+                <tr><td colspan="8"><div class="empty">{% icon "calendar" %}<h3>Aucune commande supplémentaire attendue</h3><p>Tous les clients probables ont déjà commandé.</p></div></td></tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</section>
+
+{{ zones_json|json_script:"zones-data" }}
+{% if depot.is_geocoded %}{% localize off %}<script id="depot-pos" type="application/json">[{{ depot.latitude }}, {{ depot.longitude }}]</script>{% endlocalize %}{% endif %}
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+{% if result %}
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+(function () {
+    const zones = SD.data("zones-data");
+    const depot = SD.data("depot-pos");
+    const map = SD.map("map");
+    const bounds = [];
+    const max = Math.max(1, ...zones.map((z) => z.total));
+    zones.forEach((z) => {
+        const radius = 900 * Math.sqrt(z.total / max) + 150;
+        L.circle([z.lat, z.lon], { radius, color: SD.colors.brand, weight: 1.5, fillColor: SD.colors.brand, fillOpacity: .12 })
+            .bindPopup(`<div class="popup-title">${SD.escape(z.postal_code)} ${SD.escape(z.city)}</div>${z.booked} reçue(s) · +${z.expected.toFixed(1)} attendue(s)`)
+            .addTo(map);
+        if (z.booked) L.circle([z.lat, z.lon], { radius: radius * Math.sqrt(z.booked / Math.max(z.total, 1)), stroke: false, fillColor: SD.colors.brand, fillOpacity: .45 }).addTo(map);
+        bounds.push([z.lat, z.lon]);
+    });
+    if (depot) { L.marker(depot, { icon: SD.depotIcon() }).addTo(map); bounds.push(depot); }
+    if (bounds.length) map.fitBounds(bounds, { padding: [40, 40] });
+})();
+</script>
+{% endif %}
+{% endblock %}

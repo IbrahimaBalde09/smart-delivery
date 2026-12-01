@@ -1,0 +1,2 @@
+# Scripts exécutés sur Linux (Render) : toujours en fins de ligne LF.
+*.sh text eol=lf

@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% load ui %}
+
+{% block title %}Utilisateurs{% endblock %}
+{% block page_title %}Utilisateurs{% endblock %}
+{% block page_subtitle %}<p class="topbar-sub">Qui peut se connecter, et ce que chacun peut faire.</p>{% endblock %}
+{% block actions %}
+    <a class="btn" href="{% url 'accounts:user_create' %}?role=planner">{% icon "plus" %} Ajouter un planificateur</a>
+    <a class="btn btn-primary" href="{% url 'accounts:user_create' %}?role=driver">{% icon "truck" %} Ajouter un chauffeur</a>
+{% endblock %}
+
+{% block content %}
+<section class="grid grid-3">
+    {% for role, label in labels.items %}
+    <div class="kpi">
+        <div class="kpi-top"><span class="badge role-badge-{{ role }} plain">{{ label }}</span></div>
+        <div class="kpi-value">{{ counts|get:role }}</div>
+        <div class="kpi-foot">{{ descriptions|get:role }}</div>
+    </div>
+    {% endfor %}
+</section>
+
+<div class="card">
+    <div class="table-wrap">
+        <table class="table">
+            <thead><tr><th>Utilisateur</th><th>Identifiant</th><th>Rôle</th><th>Véhicule(s)</th><th>Téléphone</th><th>Dernière connexion</th><th>Statut</th><th></th></tr></thead>
+            <tbody>
+            {% for row in rows %}
+            {% with u=row.user %}
+                <tr {% if not u.is_active %}style="opacity:.55"{% endif %}>
+                    <td><div class="row" style="gap:10px"><span class="avatar" style="width:30px;height:30px;border-radius:50%;display:grid;place-items:center;background:var(--brand-50);color:var(--brand);font-weight:700">{{ u.first_name|default:u.username|first|upper }}</span><div><div class="strong">{{ u.get_full_name|default:"—" }}</div><div class="muted" style="font-size:12px">{{ u.email|default:"" }}</div></div></div></td>
+                    <td class="mono">{{ u.username }}</td>
+                    <td>{% if row.role %}<span class="badge role-badge-{{ row.role }} plain">{{ labels|get:row.role }}</span>{% else %}<span class="badge badge-amber plain">Aucun rôle</span>{% endif %}{% if u.is_superuser %} <span class="faint" style="font-size:11px">superutilisateur</span>{% endif %}</td>
+                    <td>{% for v in row.vehicles %}<span class="plate" style="margin:2px 4px 2px 0">{{ v.registration_number }}</span>{% empty %}<span class="faint">—</span>{% endfor %}</td>
+                    <td class="nowrap">{% if row.phone %}<a href="tel:{{ row.phone|cut:' ' }}">{{ row.phone }}</a>{% else %}<span class="faint">—</span>{% endif %}</td>
+                    <td class="nowrap">{{ u.last_login|date:"d/m/Y H:i"|default:"Jamais" }}</td>
+                    <td>{% if not u.is_active %}<span class="badge">Désactivé</span>{% elif row.must_change %}<span class="badge badge-amber" title="La personne ne s'est pas encore connectée pour choisir son mot de passe">1re connexion à faire</span>{% else %}<span class="badge badge-green">Actif</span>{% endif %}</td>
+                    <td class="right"><a class="btn btn-sm btn-ghost" href="{% url 'accounts:user_edit' u.pk %}">{% icon "edit" "sm" %} Modifier</a></td>
+                </tr>
+            {% endwith %}
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}

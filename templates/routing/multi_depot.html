@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% load ui %}
+
+{% block title %}Multi-dépôts{% endblock %}
+{% block page_title %}Optimisation multi-dépôts{% endblock %}
+{% block page_subtitle %}<p class="topbar-sub">Lance une optimisation par dépôt actif, en parallèle, pour une même journée.</p>{% endblock %}
+
+{% block content %}
+<form method="post" class="grid grid-side">
+    {% csrf_token %}
+    <div class="card">
+        <div class="card-body stack">
+            <div class="field">
+                <label for="delivery_date">Date de livraison</label>
+                <input class="input" type="date" id="delivery_date" name="delivery_date" value="{{ target|date:'Y-m-d' }}"
+                       onchange="window.location='?date='+this.value">
+            </div>
+            <div class="field">
+                <label for="objective">Objectif</label>
+                <select class="input" id="objective" name="objective">
+                    {% for value, label in objectives %}<option value="{{ value }}">{{ label }}</option>{% endfor %}
+                </select>
+            </div>
+            <button class="btn btn-primary btn-lg btn-block" type="submit">{% icon "play" %} Lancer sur tous les dépôts</button>
+            <p class="muted" style="font-size:12px">Les dépôts sans commande à planifier ou sans véhicule disponible sont ignorés.</p>
+        </div>
+    </div>
+
+    <div class="card">
+        <div class="card-head"><div><h2>Dépôts concernés</h2><p>Charge du {{ target|date:"l j F"|capfirst }}</p></div></div>
+        <div class="card-body flush" style="margin-top:10px">
+            <table class="table">
+                <thead><tr><th>Dépôt</th><th>Ville</th><th class="right">À planifier</th><th class="right">Véhicules</th><th>Statut</th></tr></thead>
+                <tbody>
+                {% for depot in depots %}
+                    <tr>
+                        <td class="strong">{{ depot.name }}</td>
+                        <td>{{ depot.city }}</td>
+                        <td class="right num">{{ depot.pending }}</td>
+                        <td class="right num">{{ depot.fleet }}</td>
+                        <td>
+                            {% if depot.pending and depot.fleet %}<span class="badge badge-green">Sera optimisé</span>
+                            {% elif not depot.pending %}<span class="badge">Rien à planifier</span>
+                            {% else %}<span class="badge badge-red">Pas de véhicule</span>{% endif %}
+                        </td>
+                    </tr>
+                {% empty %}
+                    <tr><td colspan="5"><div class="empty">Aucun dépôt actif.</div></td></tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</form>
+{% endblock %}

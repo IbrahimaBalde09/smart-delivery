@@ -1,0 +1,163 @@
+{% extends "base.html" %}
+{% load ui l10n %}
+
+{% block title %}Prévision de demande{% endblock %}
+{% block page_title %}Prévision de la demande{% endblock %}
+{% block page_subtitle %}<p class="topbar-sub">Anticiper le volume des 14 prochains jours pour dimensionner la flotte.</p>{% endblock %}
+{% block actions %}
+<form method="get" class="row">
+    <select class="input" name="depot" onchange="this.form.submit()" style="height:36px;min-width:220px">
+        <option value="">Tous les dépôts</option>
+        {% for d in depots %}<option value="{{ d.pk }}" {% if depot and depot.pk == d.pk %}selected{% endif %}>{{ d.name }}</option>{% endfor %}
+    </select>
+</form>
+{% endblock %}
+
+{% block content %}
+{% if not result.ready %}
+    <div class="callout warn">{% icon "alert" %}<div><strong>Prévision indisponible</strong>{{ result.reason }}</div></div>
+{% else %}
+{% with bt=result.backtest %}
+<section class="kpis">
+    <div class="kpi hero">
+        <div class="kpi-top">Demande prévue demain <span class="kpi-icon">{% icon "sparkles" %}</span></div>
+        <div class="kpi-value">{{ result.forecast.1.p50|floatformat:0 }}<small>commandes</small></div>
+        <div class="kpi-foot">Intervalle 80 % : {{ result.forecast.1.p10|floatformat:0 }} – {{ result.forecast.1.p90|floatformat:0 }}</div>
+    </div>
+    <div class="kpi">
+        <div class="kpi-top">Erreur moyenne (MAE) <span class="kpi-icon">{% icon "gauge" %}</span></div>
+        <div class="kpi-value">{{ bt.mae|fr_number:1 }}<small>cmd/jour</small></div>
+        <div class="kpi-foot">
+            {% if bt.improvement_pct is not None and bt.improvement_pct >= 0 %}<span class="delta up">−{{ bt.improvement_pct|fr_number:1 }} %</span>
+            {% else %}<span class="delta down">+{{ bt.improvement_pct|cut:"-"|fr_number:1 }} %</span>{% endif %}
+            vs référence J-7 ({{ bt.mae_naive|fr_number:1 }})
+        </div>
+    </div>
+    <div class="kpi">
+        <div class="kpi-top">Erreur relative (MAPE) <span class="kpi-icon sky">{% icon "chart" %}</span></div>
+        <div class="kpi-value">{{ bt.mape|fr_number:1 }}<small>%</small></div>
+        <div class="kpi-foot">Sur les {{ bt.days }} derniers jours ouvrés, hors échantillon</div>
+    </div>
+    <div class="kpi">
+        <div class="kpi-top">Couverture de l'intervalle <span class="kpi-icon green">{% icon "shield" %}</span></div>
+        <div class="kpi-value">{{ bt.coverage_pct|fr_number:0 }}<small>%</small></div>
+        <div class="kpi-foot">Cible : 80 % des jours réels dans l'intervalle</div>
+    </div>
+</section>
+
+<section class="card">
+    <div class="card-head">
+        <div><h2>Historique et prévision à 14 jours</h2><p>{{ result.history_days }} jours d'historique · jours fermés détectés : {{ result.closed_days|join:", "|default:"aucun" }}</p></div>
+    </div>
+    <div class="card-body"><div class="chart-box" style="height:320px"><canvas id="forecastChart"></canvas></div></div>
+</section>
+
+<section class="grid grid-main">
+    <div class="card">
+        <div class="card-head"><div><h2>Recommandation de flotte · 7 jours</h2><p>Véhicules nécessaires pour un remplissage cible de 85 % · base = max(prévision, commandes déjà reçues) · {{ result.avg_kg_per_order|fr_number:1 }} kg / commande</p></div></div>
+        <div class="card-body flush table-wrap" style="margin-top:12px">
+            <table class="table table-compact">
+                <thead><tr><th>Jour</th><th class="right">Prévu (P50)</th><th class="right">Haut (P90)</th><th class="right">Déjà reçues</th><th class="right">Véhicules P50 / P90</th><th>Conseil</th></tr></thead>
+                <tbody>
+                {% for f in result.fleet %}
+                <tr>
+                    <td class="strong nowrap">{{ f.label }}</td>
+                    <td class="right num">{{ f.expected_orders }}</td>
+                    <td class="right num">{{ f.upper_orders }}</td>
+                    <td class="right num">{{ f.booked_orders }}</td>
+                    <td class="right num"><strong>{{ f.vehicles_p50 }}</strong> / {{ f.vehicles_p90 }} <span class="faint">sur {{ f.vehicles_available }}</span></td>
+                    <td><span class="badge badge-{{ f.level }}">{{ f.advice }}</span></td>
+                </tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+    <div class="card">
+        <div class="card-head"><div><h2>Ce qui influence la prévision</h2><p>Importance par permutation (hausse de l'erreur si la variable est brouillée)</p></div></div>
+        <div class="card-body stack" style="gap:12px">
+            {% for imp in result.importances %}
+            <div>
+                <div class="row-between" style="font-size:12.5px;margin-bottom:5px"><span>{{ imp.feature }}</span><strong class="num">{{ imp.importance|fr_number:0 }} %</strong></div>
+                <div class="bar"><span style="width:{{ imp.importance|unlocalize }}%"></span></div>
+            </div>
+            {% endfor %}
+        </div>
+    </div>
+</section>
+
+<section class="grid grid-main">
+    <div class="card">
+        <div class="card-head"><div><h2>Évaluation hors échantillon</h2><p>Les {{ bt.days }} derniers jours ouvrés, prédits par un modèle qui ne les a jamais vus</p></div></div>
+        <div class="card-body"><div class="chart-box sm"><canvas id="backtestChart"></canvas></div></div>
+    </div>
+    <div class="card">
+        <div class="card-head"><h2>Méthode</h2></div>
+        <div class="card-body" style="font-size:13px;color:var(--text-2)">
+            <p style="margin-bottom:10px"><strong>Modèle.</strong> {{ result.model }}. Part du modèle ML dans le mélange : <strong>{{ result.ml_weight }} %</strong> (le reste : moyenne du même jour sur 3 semaines), poids appris sur 4 périodes de calibration.</p>
+            <p style="margin-bottom:10px"><strong>Variables.</strong> Jour de semaine, saisonnalité annuelle, niveau projeté par tendance amortie sur 6 semaines, profils relatifs J-7/J-14/J-21.</p>
+            <p style="margin-bottom:10px"><strong>Validation.</strong> Toutes les variables ont au moins 7 jours de retard : l'évaluation mesure une vraie prévision à J+7, comparée à la référence « même jour la semaine dernière ».</p>
+            {% if bt.improvement_pct is not None and bt.improvement_pct < 0 %}
+            <div class="callout warn" style="margin-top:6px">{% icon "info" %}<div>Sur cette période, la référence naïve fait mieux que le modèle : la demande a connu une rupture récente (creux puis rebond) que des moyennes lissées suivent avec retard. Le poids du mélange s'ajuste automatiquement à chaque réentraînement.</div></div>
+            {% endif %}
+        </div>
+    </div>
+</section>
+
+{{ result|json_script:"forecast-data" }}
+{% endwith %}
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+{% if result.ready %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<script>
+(function () {
+    SD.setupCharts();
+    const r = SD.data("forecast-data");
+    const hist = r.history, fc = r.forecast;
+    const pad = (arr, n) => Array(n).fill(null).concat(arr);
+    const hn = hist.dates.length;
+
+    new Chart(document.getElementById("forecastChart"), {
+        type: "line",
+        data: {
+            labels: hist.dates.concat(fc.map((f) => f.date)).map(SD.shortDate),
+            datasets: [
+                { label: "P90", data: pad(fc.map((f) => f.p90), hn), borderWidth: 0, pointRadius: 0, fill: "+1", backgroundColor: "rgba(79,70,229,.13)" },
+                { label: "P10", data: pad(fc.map((f) => f.p10), hn), borderWidth: 0, pointRadius: 0, fill: false },
+                { label: "Commandes réelles", data: hist.orders, borderColor: "#94a3b8", backgroundColor: "#94a3b8", borderWidth: 1.5, pointRadius: 0, tension: .2 },
+                { label: "Prévision (P50)", data: pad([hist.orders[hn - 1]].concat(fc.map((f) => f.p50)), hn - 1), borderColor: SD.colors.brand, backgroundColor: SD.colors.brand, borderWidth: 2.4, pointRadius: 3, tension: .2 },
+            ],
+        },
+        options: {
+            interaction: { mode: "index", intersect: false },
+            plugins: { legend: { labels: { filter: (i) => !/^P\d/.test(i.text) } } },
+            scales: { x: { grid: { display: false }, ticks: { maxTicksLimit: 12 } }, y: { beginAtZero: true, ticks: { precision: 0 } } },
+        },
+    });
+
+    const bt = r.backtest;
+    new Chart(document.getElementById("backtestChart"), {
+        type: "line",
+        data: {
+            labels: bt.dates.map(SD.shortDate),
+            datasets: [
+                { label: "Haut", data: bt.high, borderWidth: 0, pointRadius: 0, fill: "+1", backgroundColor: "rgba(79,70,229,.12)" },
+                { label: "Bas", data: bt.low, borderWidth: 0, pointRadius: 0, fill: false },
+                { label: "Réel", data: bt.actual, borderColor: SD.colors.text, backgroundColor: SD.colors.text, borderWidth: 1.6, pointRadius: 2.5 },
+                { label: "Modèle", data: bt.predicted, borderColor: SD.colors.brand, backgroundColor: SD.colors.brand, borderWidth: 2, pointRadius: 0 },
+                { label: "Référence J-7", data: bt.naive, borderColor: "#f59e0b", backgroundColor: "#f59e0b", borderWidth: 1.4, borderDash: [4, 4], pointRadius: 0 },
+            ],
+        },
+        options: {
+            interaction: { mode: "index", intersect: false },
+            plugins: { legend: { labels: { filter: (i) => !["Haut", "Bas"].includes(i.text) } } },
+            scales: { x: { grid: { display: false }, ticks: { maxTicksLimit: 8 } }, y: { beginAtZero: true, ticks: { precision: 0 } } },
+        },
+    });
+})();
+</script>
+{% endif %}
+{% endblock %}

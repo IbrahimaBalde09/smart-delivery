@@ -1,0 +1,9 @@
+{% load ui %}{% if user.is_authenticated %}
+<div class="user-bar no-print">
+    <span class="welcome">Bienvenue, <strong>{{ user.get_full_name|default:user.username }}</strong>{% if role_label %} <span class="badge role-badge-{{ current_role }} plain">{{ role_label }}</span>{% endif %}</span>
+    <form method="post" action="{% url 'accounts:logout' %}" class="inline">
+        {% csrf_token %}
+        <button class="btn btn-sm" type="submit" title="Se déconnecter">{% icon "power" "sm" %} Déconnexion</button>
+    </form>
+</div>
+{% endif %}

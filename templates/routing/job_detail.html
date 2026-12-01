@@ -1,0 +1,430 @@
+{% extends "base.html" %}
+{% load ui l10n %}
+
+{% block title %}{{ job.name }}{% endblock %}
+{% block head_extra %}{% if job.status == "success" %}<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">{% endif %}{% endblock %}
+{% block crumbs %}<div class="crumbs"><a href="{% url 'routing:optimization_job_list' %}">Tournées</a> / #{{ job.pk }}</div>{% endblock %}
+{% block page_title %}{{ job.name }}{% endblock %}
+{% block page_subtitle %}
+<p class="topbar-sub row wrap" style="gap:8px">
+    <span class="badge badge-{{ job.status }}" id="status-badge">{{ job.get_status_display }}</span>
+    <span>{{ job.depot.name }}</span> · <span>{{ job.delivery_date|date:"l j F Y" }}</span> · <span>{{ job.get_objective_display }}</span>
+</p>
+{% endblock %}
+{% block actions %}
+    {% if job.status == "success" %}
+        <a class="btn" href="{% url 'routing:optimization_job_risk' job.pk %}">{% icon "dice" %} Analyse de risque</a>
+        <a class="btn" href="{% url 'routing:optimization_job_export_csv' job.pk %}">{% icon "download" %} CSV</a>
+    {% endif %}
+    {% if job.is_finished %}
+        <form class="inline" method="post" action="{% url 'routing:optimization_job_rerun' job.pk %}" data-confirm="Relancer l'optimisation ? Les commandes de ce plan seront replanifiées.">
+            {% csrf_token %}<button class="btn btn-primary" type="submit">{% icon "refresh" %} Relancer</button>
+        </form>
+    {% endif %}
+{% endblock %}
+
+{% block content %}
+
+{% if not job.is_finished %}
+{# ------------------------------------------------------------------ En cours #}
+<div class="card progress-card">
+    <div class="spinner"></div>
+    <h2>Optimisation en cours…</h2>
+    <p class="muted" id="progress-text" style="margin-top:6px">{{ job.progress_message|default:"En file d'attente" }}</p>
+    <div class="progress-steps" id="progress-steps">
+        <span data-key="Chargement">Données</span>
+        <span data-key="matrice">Matrice routière</span>
+        <span data-key="OR-Tools">OR-Tools</span>
+        <span data-key="Monte-Carlo">Monte-Carlo</span>
+        <span data-key="tracés">Tracés</span>
+        <span data-key="Enregistrement">Enregistrement</span>
+    </div>
+    <p class="faint" style="margin-top:18px;font-size:12px">Temps de calcul maximal : {{ job.time_limit_seconds }} s · la page se met à jour automatiquement</p>
+</div>
+
+{% elif job.status == "failed" %}
+{# ------------------------------------------------------------------- Échec #}
+<div class="callout danger">
+    {% icon "alert" %}
+    <div><strong>L'optimisation a échoué</strong>{{ job.error_message }}</div>
+</div>
+<div class="row">
+    <a class="btn" href="{% url 'logistics:order_list' %}?depot={{ job.depot_id }}&date={{ job.delivery_date|date:'Y-m-d' }}">{% icon "package" %} Voir les commandes</a>
+    <a class="btn" href="{% url 'logistics:vehicle_list' %}?depot={{ job.depot_id }}">{% icon "truck" %} Voir la flotte</a>
+</div>
+
+{% else %}
+{# ---------------------------------------------------------------- Résultat #}
+<section class="kpis">
+    <div class="kpi hero">
+        <div class="kpi-top">Coût total des tournées <span class="kpi-icon">{% icon "euro" %}</span></div>
+        <div class="kpi-value">{{ job.total_cost_eur|fr_number }}<small>€</small></div>
+        <div class="kpi-foot"><span class="delta">−{{ job.saved_cost_eur|fr_number }} €</span> vs {{ job.baseline_cost_eur|fr_number }} € en planification manuelle</div>
+    </div>
+    <div class="kpi">
+        <div class="kpi-top">Distance <span class="kpi-icon">{% icon "route" %}</span></div>
+        <div class="kpi-value">{{ job.total_distance_km|fr_number:1 }}<small>km</small></div>
+        <div class="kpi-foot"><span class="delta up">−{{ job.saved_percentage|fr_number:1 }} %</span> vs {{ job.baseline_distance_km|fr_number:1 }} km</div>
+    </div>
+    <div class="kpi">
+        <div class="kpi-top">Livraisons <span class="kpi-icon amber">{% icon "package" %}</span></div>
+        <div class="kpi-value">{{ job.total_assigned_orders }}{% if job.unassigned %}<small>/ {{ total_orders }}</small>{% endif %}</div>
+        <div class="kpi-foot">{% if job.unassigned %}<span class="delta down">{{ job.unassigned|length }} non planifiée(s)</span>{% else %}Toutes les commandes sont planifiées{% endif %}</div>
+    </div>
+    <div class="kpi">
+        <div class="kpi-top">Véhicules <span class="kpi-icon sky">{% icon "truck" %}</span></div>
+        <div class="kpi-value">{{ routes|length }}<small>/ {{ vehicles_available }}</small></div>
+        <div class="kpi-foot">Remplissage moyen {{ avg_utilization|fr_number:0 }} % · manuel : {{ job.baseline_vehicles }} véh.</div>
+    </div>
+    <div class="kpi">
+        <div class="kpi-top">Ponctualité prévue <span class="kpi-icon green">{% icon "shield" %}</span></div>
+        <div class="kpi-value">{{ job.on_time_rate|pct:1 }}</div>
+        <div class="kpi-foot">Simulation Monte-Carlo du trafic</div>
+    </div>
+    <div class="kpi">
+        <div class="kpi-top">CO₂ <span class="kpi-icon teal">{% icon "leaf" %}</span></div>
+        <div class="kpi-value">{{ job.total_co2_kg|fr_number:1 }}<small>kg</small></div>
+        <div class="kpi-foot">≈ {{ saved_co2|fr_number:1 }} kg évités · durée cumulée {{ job.total_duration_minutes|duration }}</div>
+    </div>
+    {% if job.expected_failures is not None %}
+    <div class="kpi">
+        <div class="kpi-top"><span>Prévision de l'IA {% help "En additionnant les risques de toutes les livraisons, l'IA estime combien d'entre elles risquent d'échouer (client absent…) ou d'être en retard sur toute la journée." %}</span><span class="kpi-icon red">{% icon "sparkles" %}</span></div>
+        <div class="kpi-value">≈ {{ job.expected_failures|floatformat:0 }}<small>absence(s) probable(s)</small></div>
+        <div class="kpi-foot">et ≈ {{ job.expected_late|floatformat:0 }} retard(s) sur {{ job.total_assigned_orders }} livraisons · {{ ai_alerts|length }} à surveiller</div>
+    </div>
+    {% endif %}
+</section>
+
+{% if ai_alerts %}
+<section class="card">
+    <div class="card-head">
+        <div><h2>L'IA vous conseille de surveiller {{ ai_alerts|length }} livraison{{ ai_alerts|length|pluralize }} {% help "L'IA compare chaque livraison de cette tournée aux milliers de livraisons passées. Elle signale celles qui ressemblent le plus à des cas qui ont mal tourné (client absent, retard), explique pourquoi, et propose une action simple. Ce sont des conseils : à vous de décider." %}</h2>
+            <p>Ce n'est pas une erreur du planning : agir avant le départ évite un second passage ou un client mécontent.</p></div>
+        <a class="btn btn-sm" href="{% url 'routing:optimization_job_risk' job.pk %}">Analyse complète {% icon "arrow-right" "sm" %}</a>
+    </div>
+    <div class="card-body flush table-wrap" style="margin-top:12px">
+        <table class="table table-compact">
+            <thead><tr><th>Arrêt</th><th>Client</th><th>Ce qui pourrait arriver</th><th>Pourquoi l'IA s'inquiète</th><th>Que faire ?</th></tr></thead>
+            <tbody>
+            {% for stop in ai_alerts|slice:":8" %}
+            <tr>
+                <td class="nowrap"><span class="stop-marker" style="background:{{ stop.route_color }};width:22px;height:22px;font-size:10.5px;display:inline-grid">{{ stop.stop_number }}</span> <span class="mono">{{ stop.order.reference }}</span></td>
+                <td><div class="strong">{{ stop.order.customer_name }}</div><div class="muted" style="font-size:12px">arrivée {{ stop.estimated_arrival_time|time:"H:i" }} · {{ stop.order.time_window_label }}</div></td>
+                <td style="font-size:12.5px">
+                    {% if stop.ml_failure_probability >= 0.10 %}<div><span class="level {{ stop.ml_failure_probability|risk_tone:'failure' }}">Client absent ou fermé</span><div class="muted">{{ stop.ml_failure_probability|chance|capfirst }}</div></div>{% endif %}
+                    {% if stop.ml_late_probability >= 0.08 %}<div style="margin-top:4px"><span class="level {{ stop.ml_late_probability|risk_tone:'late' }}">Retard</span><div class="muted">{{ stop.ml_late_probability|chance|capfirst }}{% if stop.ml_expected_delay > 3 %}, ≈ {{ stop.ml_expected_delay|floatformat:0 }} min{% endif %}</div></div>{% endif %}
+                </td>
+                <td style="font-size:12.5px">{% for r in stop.ml_reasons %}<div>· {{ r.text }}</div>{% endfor %}</td>
+                <td style="font-size:12.5px">{% if stop.ml_failure_probability >= 0.25 %}<strong>Appeler le client</strong> la veille pour confirmer sa présence{% elif stop.ml_failure_probability >= 0.10 %}<strong>Envoyer un SMS</strong> de confirmation la veille{% else %}<strong>Prévenir le client</strong> d'un possible décalage{% endif %}</td>
+            </tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</section>
+{% endif %}
+
+{% if job.unassigned %}
+<div class="callout warn">
+    {% icon "alert" %}
+    <div>
+        <strong>{{ job.unassigned|length }} commande(s) non planifiée(s)</strong>
+        <div class="tag-list" style="margin-top:6px">
+        {% for u in job.unassigned %}<span class="badge badge-amber plain" title="{{ u.reason }}">{{ u.reference }} · {{ u.reason }}</span>{% endfor %}
+        </div>
+    </div>
+</div>
+{% endif %}
+
+<section class="grid grid-main">
+    <div class="card">
+        <div class="card-head">
+            <div><h2>Carte des tournées</h2><p>Tracés routiers {% if job.matrix_source == "osrm" %}réels (OSRM){% else %}estimés{% endif %} · cliquez une tournée pour l'isoler</p></div>
+            <button class="btn btn-sm" type="button" id="show-all">{% icon "layers" "sm" %} Tout afficher</button>
+        </div>
+        <div class="card-body flush" style="margin-top:14px">
+            <div class="map-shell">
+                <div id="map" class="map tall"></div>
+                <aside class="trip-panel hidden" id="trip-panel" aria-live="polite"></aside>
+                <div class="map-hint" id="map-hint">{% icon "info" "sm" %} Cliquez sur un trajet pour voir son détail</div>
+            </div>
+        </div>
+    </div>
+
+    <div class="card">
+        <div class="card-head"><div><h2>{{ routes|length }} tournée{{ routes|length|pluralize }}</h2><p>Survolez pour repérer, cliquez pour isoler</p></div></div>
+        <div class="card-body flush" style="margin-top:10px">
+            <div class="route-list" id="route-list">
+            {% for route in routes %}
+                <div class="route-item" data-route="{{ route.sequence_number }}">
+                    <span class="route-swatch" style="background:{{ route.color }}"></span>
+                    <div>
+                        <div class="title">{{ route.vehicle.name }}</div>
+                        <div class="meta">
+                            <span>{{ route.stops.all|length }} arrêts</span>
+                            <span>{{ route.total_distance_km|fr_number:1 }} km</span>
+                            <span>{{ route.start_time|time:"H:i" }} → {{ route.end_time|time:"H:i" }}</span>
+                        </div>
+                        <div class="row" style="margin-top:7px;gap:8px">
+                            <div class="bar {% if route.load_utilization > 0.95 %}amber{% endif %}" style="flex:1" title="Remplissage"><span style="width:{{ route.load_utilization|pct_int }}%;background:{{ route.color }}"></span></div>
+                            <span class="muted num" style="font-size:11.5px;width:34px">{{ route.load_utilization|pct }}</span>
+                        </div>
+                    </div>
+                    <div class="right">
+                        <div class="strong num">{{ route.total_cost_eur|fr_number }} €</div>
+                        <span class="prob" style="font-size:11.5px;color:var(--{{ route.on_time_rate|risk_class }})">{{ route.on_time_rate|pct }}</span>
+                    </div>
+                </div>
+            {% endfor %}
+            </div>
+        </div>
+    </div>
+</section>
+
+{% if timeline %}
+{% localize off %}
+<section class="card">
+    <div class="card-head"><div><h2>Planning de la journée</h2><p>Chaque bloc = un arrêt (temps de service) · hachures = attente avant ouverture du créneau · contour orange/rouge = risque de retard</p></div></div>
+    <div class="gantt" style="--hour-w: {{ timeline.hour_width }}%">
+        <div class="gantt-scale">
+            {% for h in timeline.hours %}<span style="left:calc({{ forloop.counter0 }} * {{ timeline.hour_width }}%)">{{ h }}h</span>{% endfor %}
+        </div>
+        {% for row in timeline.rows %}
+        <div class="gantt-row">
+            <div class="gantt-label"><span class="route-swatch" style="background:{{ row.route.color }}"></span>{{ row.route.vehicle.name }}</div>
+            <div class="gantt-track">
+                <div class="gantt-span" style="left:{{ row.left }}%;width:{{ row.width }}%;background:{{ row.route.color }}"></div>
+                {% for b in row.blocks %}
+                    <div class="gantt-block {% if b.kind == 'wait' %}wait{% else %}risk-{{ b.risk }}{% endif %}" title="{{ b.title }}"
+                         style="left:{{ b.left }}%;width:{{ b.width }}%;{% if b.kind == 'stop' %}background:{{ row.route.color }}{% endif %}"></div>
+                {% endfor %}
+            </div>
+        </div>
+        {% endfor %}
+    </div>
+</section>
+{% endlocalize %}
+{% endif %}
+
+<div class="section-title"><h2>Détail des tournées</h2></div>
+{% for route in routes %}
+<section class="card" id="route-{{ route.sequence_number }}">
+    <div class="card-head">
+        <div class="row">
+            <span class="route-swatch" style="background:{{ route.color }};width:14px;height:14px"></span>
+            <div>
+                <h2>Tournée {{ route.sequence_number }} · {{ route.vehicle.name }}</h2>
+                <p>{{ route.total_load_kg|fr_number }} kg / {{ route.vehicle.capacity_kg|fr_number }} kg · {{ route.total_volume_m3|fr_number:1 }} m³ · {{ route.total_duration_minutes|duration }} · retour P90 {{ route.return_p90|time:"H:i"|default:"—" }}</p>
+            </div>
+        </div>
+        <a class="btn btn-sm" href="{% url 'routing:route_sheet' job.pk route.sequence_number %}" target="_blank">{% icon "printer" "sm" %} Feuille de route</a>
+    </div>
+    <div class="card-body flush table-wrap" style="margin-top:12px">
+        <table class="table table-compact">
+            <thead><tr><th>#</th><th>Commande</th><th>Client · adresse</th><th>Créneau</th><th class="right">Arrivée</th><th class="right">Attente</th><th class="right">Poids</th><th class="right">Trajet</th><th>À l'heure</th><th>Avis de l'IA {% help "Ce que l'IA prévoit pour cet arrêt, d'après les livraisons passées : risque que le client soit absent, risque de retard, et temps réellement nécessaire sur place." %}</th><th>Sur le terrain {% help "Ce que le chauffeur a enregistré sur son téléphone : livrée (avec heure, signature, photo) ou échec avec la raison." %}</th></tr></thead>
+            <tbody>
+            <tr class="muted"><td>—</td><td colspan="3">Départ {{ job.depot.name }}</td><td class="right num">{{ route.start_time|time:"H:i" }}</td><td></td><td></td><td></td><td></td><td></td><td>{% if route.started_at %}<span class="badge badge-blue plain">partie {{ route.started_at|time:"H:i" }}</span>{% endif %}</td></tr>
+            {% for stop in route.stops.all %}
+                <tr>
+                    <td><span class="stop-marker" style="background:{{ route.color }};width:22px;height:22px;font-size:10.5px">{{ stop.stop_number }}</span></td>
+                    <td><a class="strong mono" href="{% url 'logistics:order_detail' stop.order_id %}">{{ stop.order.reference }}</a>{% if stop.order.priority > 1 %} <span class="badge prio-{{ stop.order.priority }} plain">{{ stop.order.get_priority_display }}</span>{% endif %}</td>
+                    <td><div class="strong">{{ stop.order.customer_name }}</div><div class="muted" style="font-size:12px">{{ stop.order.delivery_address }}, {{ stop.order.delivery_city }}</div></td>
+                    <td class="nowrap">{{ stop.order.time_window_label }}</td>
+                    <td class="right num strong">{{ stop.estimated_arrival_time|time:"H:i" }}</td>
+                    <td class="right num">{% if stop.wait_minutes %}{{ stop.wait_minutes }} min{% else %}<span class="faint">—</span>{% endif %}</td>
+                    <td class="right num">{{ stop.order.demand_kg|fr_number }} kg</td>
+                    <td class="right num">{{ stop.distance_from_previous_km|fr_number:1 }} km</td>
+                    <td><span class="prob"><span class="bar {{ stop.on_time_probability|risk_class }}"><span style="width:{{ stop.on_time_probability|pct_int }}%"></span></span>{{ stop.on_time_probability|pct }}</span></td>
+                    <td class="nowrap" style="font-size:12px">
+                        {% if stop.ml_failure_probability is not None %}
+                            <div title="Absence : {{ stop.ml_failure_probability|chance }}"><span class="level {{ stop.ml_failure_probability|risk_tone:'failure' }}">Absence : {{ stop.ml_failure_probability|risk_label:'failure'|lower }}</span></div>
+                            <div title="Retard : {{ stop.ml_late_probability|chance }}"><span class="level {{ stop.ml_late_probability|risk_tone:'late' }}">Retard : {{ stop.ml_late_probability|risk_label:'late'|lower }}</span></div>
+                            {% if stop.ml_service_minutes %}<div class="faint" title="Temps sur place prévu par l'IA, et temps saisi à la commande">sur place ≈ {{ stop.ml_service_minutes|floatformat:0 }} min (saisi {{ stop.order.service_time_minutes }})</div>{% endif %}
+                        {% else %}<span class="faint">—</span>{% endif %}
+                    </td>
+                    <td class="nowrap" style="font-size:12px">
+                        {% if stop.execution_status == "delivered" %}<span class="badge badge-green">Livrée {{ stop.completed_at|time:"H:i" }}</span>
+                        {% elif stop.execution_status == "failed" %}<span class="badge badge-red" title="{{ stop.failure_note }}">Échec</span>
+                        {% elif stop.execution_status == "arrived" %}<span class="badge badge-amber">Sur place</span>
+                        {% else %}<span class="faint">—</span>{% endif %}
+                        {% if stop.signature %}<div><a href="{% url 'tracking:proof' stop.pk 'signature' %}" target="_blank">signature</a></div>{% endif %}
+                        {% if stop.photo %}<div><a href="{% url 'tracking:proof' stop.pk 'photo' %}" target="_blank">photo</a></div>{% endif %}
+                    </td>
+                </tr>
+            {% endfor %}
+            <tr class="muted"><td>—</td><td colspan="3">Retour au dépôt</td><td class="right num">{{ route.end_time|time:"H:i" }}</td><td></td><td></td><td></td><td></td><td></td><td>{% if route.finished_at %}<span class="badge badge-green plain">terminée {{ route.finished_at|time:"H:i" }}</span>{% endif %}</td></tr>
+            </tbody>
+        </table>
+    </div>
+</section>
+{% endfor %}
+
+<section class="grid grid-2">
+    <div class="card">
+        <div class="card-head"><h2>Moteur d'optimisation</h2></div>
+        <div class="card-body">
+            <dl class="dl">
+                <dt>Solveur</dt><dd>Google OR-Tools · CVRPTW</dd>
+                <dt>1ʳᵉ solution</dt><dd><code>{{ job.solver_stats.first_solution }}</code></dd>
+                <dt>Métaheuristique</dt><dd><code>{{ job.solver_stats.metaheuristic }}</code></dd>
+                <dt>Temps de calcul</dt><dd>{{ job.solver_stats.wall_time_s }} s solveur · {{ job.runtime_seconds }} s au total</dd>
+                <dt>Distances</dt><dd>{% if job.matrix_source == "osrm" %}Réseau routier réel (OSRM / OpenStreetMap){% else %}Estimation vol d'oiseau × facteur de détour{% endif %}</dd>
+                <dt>Contraintes</dt><dd>Poids, volume, arrêts max, créneaux clients, horaires chauffeurs et dépôt</dd>
+                <dt>IA</dt><dd>{% if job.solver_stats.ai_service_times %}Temps de service prédits par l'IA · risques de retard et d'échec par arrêt{% elif job.use_ai %}Modèles non entraînés : temps déclarés utilisés{% else %}Désactivée pour cette optimisation{% endif %}</dd>
+            </dl>
+        </div>
+    </div>
+    <div class="card">
+        <div class="card-head"><h2>Actions</h2></div>
+        <div class="card-body stack" style="gap:10px">
+            <p class="muted" style="font-size:13px">Remettre les commandes « à planifier » permet de les réintégrer dans une autre optimisation.</p>
+            <div class="row wrap">
+                <form class="inline" method="post" action="{% url 'routing:optimization_job_reset_orders' job.pk %}" data-confirm="Remettre les commandes de ce plan à planifier ?">
+                    {% csrf_token %}<button class="btn" type="submit">{% icon "refresh" %} Remettre à planifier</button>
+                </form>
+                <form class="inline" method="post" action="{% url 'routing:optimization_job_delete' job.pk %}" data-confirm="Supprimer cette optimisation ? Les commandes redeviendront à planifier.">
+                    {% csrf_token %}<button class="btn btn-danger" type="submit">{% icon "trash" %} Supprimer</button>
+                </form>
+            </div>
+        </div>
+    </div>
+</section>
+
+{{ map_data|json_script:"map-data" }}
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+{% if not job.is_finished %}
+<script>
+(function () {
+    const steps = Array.from(document.querySelectorAll("#progress-steps span"));
+    SD.pollJob("{% url 'routing:optimization_job_status' job.pk %}", (data) => {
+        document.getElementById("progress-text").textContent = data.progress || "En file d'attente";
+        const badge = document.getElementById("status-badge");
+        badge.textContent = data.status_label;
+        badge.className = "badge badge-" + data.status;
+        const current = steps.findIndex((s) => (data.progress || "").includes(s.dataset.key));
+        steps.forEach((s, i) => { s.className = current < 0 ? "" : i < current ? "done" : i === current ? "current" : ""; });
+        if (data.finished) window.location.reload();
+    });
+})();
+</script>
+{% elif job.status == "success" %}
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+(function () {
+    const data = SD.data("map-data");
+    const map = SD.map("map");
+    const depot = [data.depot.lat, data.depot.lon];
+    const layers = {};
+    const bounds = L.latLngBounds([depot]);
+
+    data.routes.forEach((route) => {
+        const group = L.featureGroup();
+        const line = route.geometry && route.geometry.length > 1 ? route.geometry : [depot].concat(route.stops.map((s) => [s.lat, s.lon]), [depot]);
+        L.polyline(line, { color: "#fff", weight: 8, opacity: .9 }).addTo(group);
+        L.polyline(line, { color: route.color, weight: 4.5, opacity: .95 }).addTo(group);
+        // Zone de clic plus large que le trait, invisible : plus facile à attraper.
+        L.polyline(line, { color: route.color, weight: 18, opacity: 0, className: "trip-hit" }).addTo(group);
+        route.stops.forEach((s) => {
+            const risk = s.p == null ? "" : `<br>À l'heure : <strong>${Math.round(s.p * 100)} %</strong>`;
+            L.marker([s.lat, s.lon], { icon: SD.stopIcon(s.n, route.color) })
+                .bindPopup(`<div class="popup-title">${route.id}.${s.n} · ${SD.escape(s.ref)}</div>${SD.escape(s.client)}<br><span class="muted">${SD.escape(s.address)}</span><br>Arrivée <strong>${s.eta}</strong> · créneau ${SD.escape(s.window)}${risk}`)
+                .addTo(group);
+            bounds.extend([s.lat, s.lon]);
+        });
+        group.addTo(map);
+        layers[route.id] = group;
+    });
+    data.unassigned.forEach((u) => {
+        L.circleMarker([u.lat, u.lon], { radius: 7, color: "#dc2626", weight: 2, fillColor: "#fff", fillOpacity: 1, dashArray: "3 3" })
+            .bindPopup(`<div class="popup-title">${SD.escape(u.ref)}</div>Non planifiée`).addTo(map);
+    });
+    L.marker(depot, { icon: SD.depotIcon(), zIndexOffset: 1000 }).bindPopup(`<div class="popup-title">${SD.escape(data.depot.name)}</div>Dépôt`).addTo(map);
+    map.fitBounds(bounds, { padding: [30, 30] });
+
+    const items = document.querySelectorAll(".route-item[data-route]");
+    const panel = document.getElementById("trip-panel");
+    const hint = document.getElementById("map-hint");
+    const routesById = Object.fromEntries(data.routes.map((r) => [String(r.id), r]));
+    const duration = (m) => (m >= 60 ? `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, "0")}` : `${m} min`);
+    const num = (v, d = 0) => Number(v).toLocaleString("fr-FR", { maximumFractionDigits: d, minimumFractionDigits: d });
+
+    function renderPanel(route) {
+        if (!route) { panel.classList.add("hidden"); hint.classList.remove("hidden"); return; }
+        const t = route.trip, e = SD.escape;
+        const last = t.last_stop
+            ? `<div class="trip-point"><span class="trip-dot" style="background:${route.color}"></span><div><span class="trip-label">Dernière livraison · ${e(t.last_stop.eta)}</span><strong>${e(t.last_stop.client)}</strong><span class="muted">${e(t.last_stop.address)}</span></div></div>`
+            : "";
+        panel.innerHTML = `
+            <div class="trip-head" style="border-color:${route.color}">
+                <div><span class="trip-label">Tournée ${route.id}</span><strong>${e(t.vehicle)}</strong>
+                <span class="plate">${e(t.registration)}</span> <span class="muted">${e(t.kind)}</span></div>
+                <button class="btn btn-sm btn-ghost" type="button" data-close aria-label="Fermer le détail">✕</button>
+            </div>
+            <div class="trip-times">
+                <div><span class="trip-label">Départ</span><strong>${e(t.start)}</strong></div>
+                <div class="trip-arrow">→</div>
+                <div><span class="trip-label">Retour prévu</span><strong>${e(t.end)}</strong></div>
+            </div>
+            <div class="trip-points">
+                <div class="trip-point"><span class="trip-dot depot"></span><div><span class="trip-label">Point de départ · ${e(t.start)}</span><strong>${e(t.depot)}</strong><span class="muted">${e(t.depot_address)}</span></div></div>
+                ${last}
+                <div class="trip-point"><span class="trip-dot depot"></span><div><span class="trip-label">Point d'arrivée prévu · ${e(t.end)}</span><strong>${e(t.depot)}</strong><span class="muted">Retour au dépôt${t.end_p90 !== "—" ? ` · au plus tard ≈ ${e(t.end_p90)} (9 fois sur 10)` : ""}</span></div></div>
+            </div>
+            <dl class="trip-stats">
+                <div><dt>Durée totale</dt><dd>${duration(t.total_minutes)}</dd></div>
+                <div><dt>Temps de conduite</dt><dd>${duration(t.driving_minutes)}</dd></div>
+                <div><dt>Temps chez les clients</dt><dd>${duration(t.on_site_minutes)}</dd></div>
+                <div><dt>Attente</dt><dd>${t.waiting_minutes ? duration(t.waiting_minutes) : "—"}</dd></div>
+                <div><dt>Distance</dt><dd>${num(t.distance_km, 1)} km</dd></div>
+                <div><dt>Livraisons</dt><dd>${t.stops}</dd></div>
+                <div><dt>Chargement</dt><dd>${num(t.load_kg)} / ${num(t.capacity_kg)} kg</dd></div>
+                <div><dt>Coût</dt><dd>${num(t.cost_eur)} €</dd></div>
+            </dl>
+            <div class="row" style="gap:8px">
+                <a class="btn btn-sm" href="${t.sheet_url}" target="_blank">Feuille de route</a>
+                <a class="btn btn-sm btn-ghost" href="#route-${route.id}">Voir les arrêts ↓</a>
+            </div>`;
+        panel.classList.remove("hidden");
+        hint.classList.add("hidden");
+        panel.querySelector("[data-close]").addEventListener("click", () => { focused = null; apply(); map.fitBounds(bounds, { padding: [30, 30] }); });
+    }
+
+    let focused = null;
+    function apply() {
+        Object.entries(layers).forEach(([id, layer]) => {
+            const on = focused === null || String(focused) === id;
+            layer.eachLayer((l) => {
+                if (l.options.className === "trip-hit") return;  // zone de clic : toujours invisible
+                if (l.setStyle) l.setStyle({ opacity: on ? (l.options.color === "#fff" ? .9 : .95) : .08 });
+                if (l.setOpacity) l.setOpacity(on ? 1 : .15);
+            });
+            if (on && focused !== null) layer.bringToFront();
+        });
+        items.forEach((el) => {
+            el.classList.toggle("focused", String(focused) === el.dataset.route);
+            el.classList.toggle("dimmed", focused !== null && String(focused) !== el.dataset.route);
+        });
+        if (focused !== null) map.fitBounds(layers[focused].getBounds().extend(depot), { padding: [40, 40], paddingTopLeft: [40, 40], paddingBottomRight: [360, 40] });
+        renderPanel(focused === null ? null : routesById[String(focused)]);
+    }
+    // Clic sur un trajet de la carte : on l'isole et on affiche son détail.
+    Object.entries(layers).forEach(([id, layer]) => {
+        layer.eachLayer((l) => {
+            if (l instanceof L.Polyline) {
+                l.on("click", (event) => { L.DomEvent.stopPropagation(event); focused = id; apply(); });
+                l.on("mouseover", () => map.getContainer().style.cursor = "pointer");
+                l.on("mouseout", () => map.getContainer().style.cursor = "");
+            }
+        });
+    });
+    items.forEach((el) => {
+        el.addEventListener("click", () => { focused = String(focused) === el.dataset.route ? null : el.dataset.route; apply(); });
+    });
+    document.getElementById("show-all").addEventListener("click", () => { focused = null; apply(); map.fitBounds(bounds, { padding: [30, 30] }); });
+})();
+</script>
+{% endif %}
+{% endblock %}

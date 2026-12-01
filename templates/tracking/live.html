@@ -1,0 +1,155 @@
+{% extends "base.html" %}
+{% load ui %}
+
+{% block title %}Suivi en direct{% endblock %}
+{% block head_extra %}<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">{% endblock %}
+{% block page_title %}Suivi en direct{% endblock %}
+{% block page_subtitle %}<p class="topbar-sub">Où en sont les tournées : positions des véhicules, livraisons faites, échecs et retards. Mise à jour automatique <span id="updated"></span>.</p>{% endblock %}
+{% block actions %}
+<form method="get" class="row wrap">
+    <input class="input" type="date" name="date" value="{{ day|date:'Y-m-d' }}" onchange="this.form.submit()" style="height:36px;width:auto">
+    <select class="input" name="depot" onchange="this.form.submit()" style="height:36px;width:auto">
+        <option value="">Tous les dépôts</option>
+        {% for d in depots %}<option value="{{ d.pk }}" {% if depot_id == d.pk|stringformat:"s" %}selected{% endif %}>{{ d.name }}</option>{% endfor %}
+    </select>
+</form>
+{% endblock %}
+
+{% block content %}
+<section class="kpis" id="kpis">
+    <div class="kpi hero"><div class="kpi-top">Livraisons faites <span class="kpi-icon">{% icon "check" %}</span></div><div class="kpi-value" data-k="done">—</div><div class="kpi-foot" data-k="done-foot"></div></div>
+    <div class="kpi"><div class="kpi-top"><span>Tournées en cours {% help "Tournées démarrées par le chauffeur sur son téléphone et pas encore terminées." %}</span><span class="kpi-icon sky">{% icon "truck" %}</span></div><div class="kpi-value" data-k="running">—</div><div class="kpi-foot" data-k="running-foot"></div></div>
+    <div class="kpi"><div class="kpi-top"><span>Échecs {% help "Client absent, fermé, refus ou accès impossible. Ces commandes sont replanifiées automatiquement pour le prochain jour ouvré." %}</span><span class="kpi-icon red">{% icon "alert" %}</span></div><div class="kpi-value" data-k="failed">—</div><div class="kpi-foot">replanifiés automatiquement</div></div>
+    <div class="kpi"><div class="kpi-top"><span>Tournées en retard {% help "Plus de 15 minutes de retard sur l'heure prévue au dernier arrêt, ou prochain arrêt pas encore atteint alors que son heure est passée." %}</span><span class="kpi-icon amber">{% icon "clock" %}</span></div><div class="kpi-value" data-k="late">—</div><div class="kpi-foot">plus de 15 min</div></div>
+</section>
+
+<div class="callout info hidden" id="no-routes">{% icon "info" %}<div><strong>Aucune tournée optimisée pour ce jour</strong>Lancez une optimisation, puis les chauffeurs démarreront leur tournée depuis leur téléphone (« Mes tournées »).</div></div>
+
+<section class="live-grid">
+    <div class="card">
+        <div class="card-head" style="padding-bottom:12px">
+            <div><h2>Carte</h2><p>
+                <span class="legend-dot" style="background:#059669"></span>livrée
+                <span class="legend-dot" style="background:#dc2626;margin-left:10px"></span>échec
+                <span class="legend-dot" style="background:#94a3b8;margin-left:10px"></span>à livrer ·
+                cercle plein = position du véhicule</p></div>
+            <button class="btn btn-sm" type="button" id="fit">{% icon "layers" "sm" %} Tout afficher</button>
+        </div>
+        <div id="map" class="map tall"></div>
+    </div>
+    <div class="card">
+        <div class="card-head"><div><h2>Tournées</h2><p>Cliquez pour centrer la carte</p></div></div>
+        <div class="card-body flush" style="margin-top:10px"><div class="live-list" id="list"></div></div>
+    </div>
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+(function () {
+    const dataUrl = "{% url 'tracking:live_data' %}?date={{ day|date:'Y-m-d' }}&depot={{ depot_id }}";
+    const map = SD.map("map");
+    map.setView([46.6, 2.4], 6);
+    let layers = L.layerGroup().addTo(map);
+    let bounds = null, focused = null, firstFit = true;
+    const colors = { delivered: "#059669", failed: "#dc2626", arrived: "#d97706", pending: "#94a3b8" };
+    const e = SD.escape;
+
+    function truckIcon(color, stale) {
+        return L.divIcon({ className: "", iconSize: [34, 34], iconAnchor: [17, 17],
+            html: `<div class="truck-marker ${stale ? "stale" : ""}" style="background:${color}"><svg class="icon"><use href="#i-truck"></use></svg></div>` });
+    }
+
+    function stateBadge(r) {
+        if (r.finished) return `<span class="badge badge-green">Terminée ${r.finished}</span>`;
+        if (r.started) return `<span class="badge badge-blue">En cours depuis ${r.started}</span>`;
+        return `<span class="badge">Pas démarrée</span>`;
+    }
+
+    function render(data) {
+        document.getElementById("updated").textContent = "(dernière à " + data.updated + ")";
+        const t = data.totals;
+        const set = (k, v) => (document.querySelector(`[data-k="${k}"]`).innerHTML = v);
+        set("done", `${t.delivered + t.failed}<small>/ ${t.stops}</small>`);
+        set("done-foot", `${t.delivered} livrée(s) · ${t.routes} tournée(s)`);
+        set("running", `${t.started - t.finished}`);
+        set("running-foot", `${t.finished} terminée(s), ${t.routes - t.started} pas démarrée(s)`);
+        set("failed", t.failed);
+        set("late", t.late);
+        document.getElementById("no-routes").classList.toggle("hidden", data.routes.length > 0);
+
+        layers.clearLayers();
+        bounds = L.latLngBounds([]);
+        const list = document.getElementById("list");
+        list.innerHTML = "";
+        data.routes.forEach((r) => {
+            const group = L.featureGroup().addTo(layers);
+            if (r.geometry && r.geometry.length > 1) L.polyline(r.geometry, { color: r.color, weight: 3.5, opacity: focused && focused !== r.id ? .15 : .65 }).addTo(group);
+            r.stops.forEach((s) => {
+                L.circleMarker([s.lat, s.lon], { radius: 6, weight: 2, color: "#fff", fillColor: colors[s.status], fillOpacity: 1 })
+                    .bindPopup(`<div class="popup-title">${r.number}.${s.n} · ${e(s.client)}</div>${e(s.ref)}<br>Prévu ${s.eta}` +
+                               (s.status === "delivered" ? `<br>Livrée à <strong>${s.done_at}</strong>` : "") +
+                               (s.status === "failed" ? `<br>Échec : ${e(s.reason)}` : "") +
+                               (s.signature ? `<br><a href="/preuve/${s.id}/signature/" target="_blank">Voir la signature</a>` : "") +
+                               (s.photo ? `<br><a href="/preuve/${s.id}/photo/" target="_blank">Voir la photo</a>` : ""))
+                    .addTo(group);
+                bounds.extend([s.lat, s.lon]);
+            });
+            if (r.position) {
+                L.marker([r.position.lat, r.position.lon], { icon: truckIcon(r.color, r.position.age_min > 10), zIndexOffset: 1000 })
+                    .bindPopup(`<div class="popup-title">${e(r.vehicle)}</div>${e(r.driver || "Chauffeur non attribué")}<br>Position à ${r.position.at}` +
+                               (r.position.age_min > 10 ? ` (il y a ${r.position.age_min} min)` : ""))
+                    .addTo(group);
+                bounds.extend([r.position.lat, r.position.lon]);
+            }
+            r._group = group;
+
+            const p = r.progress;
+            const pct = p.total ? Math.round(100 * p.done / p.total) : 0;
+            const delay = r.delay == null ? "" : r.delay > 15
+                ? `<span class="badge badge-red plain">≈ ${r.delay} min de retard</span>`
+                : r.delay > 5 ? `<span class="badge badge-amber plain">≈ ${r.delay} min</span>` : `<span class="badge badge-green plain">à l'heure</span>`;
+            const item = document.createElement("div");
+            item.className = "live-route" + (focused === r.id ? " focused" : "");
+            item.innerHTML = `
+                <div class="row-between" style="gap:8px">
+                    <div class="row" style="gap:8px"><span class="route-swatch" style="background:${r.color}"></span>
+                        <div><strong>${e(r.vehicle)}</strong> <span class="plate" style="margin:0 0 0 4px">${e(r.plate)}</span>
+                        <div class="muted" style="font-size:12px">${e(r.driver || "Chauffeur non attribué")} · ${e(r.depot)}</div></div></div>
+                    ${stateBadge(r)}
+                </div>
+                <div class="row" style="gap:8px;margin-top:8px">
+                    <div class="bar green" style="flex:1"><span style="width:${pct}%"></span></div>
+                    <span class="num" style="font-size:12px;font-weight:600">${p.done}/${p.total}</span>
+                </div>
+                <div class="row wrap" style="gap:6px;margin-top:6px;font-size:12px">
+                    ${delay}
+                    ${p.failed ? `<span class="badge badge-red plain">${p.failed} échec(s)</span>` : ""}
+                    ${r.next ? `<span class="muted">Prochain : ${r.next.n}. ${e(r.next.client)} (prévu ${r.next.eta})</span>` : ""}
+                    ${r.position ? `<span class="muted">· position ${r.position.at}</span>` : ""}
+                    <a href="${r.sheet_url}" style="margin-left:auto">Détail →</a>
+                </div>`;
+            item.addEventListener("click", (ev) => {
+                if (ev.target.tagName === "A") return;
+                focused = focused === r.id ? null : r.id;
+                if (focused && r._group.getLayers().length) map.fitBounds(r._group.getBounds(), { padding: [40, 40] });
+                load();
+            });
+            list.appendChild(item);
+        });
+        if (firstFit && bounds.isValid()) { map.fitBounds(bounds, { padding: [30, 30] }); firstFit = false; }
+    }
+
+    async function load() {
+        try {
+            const r = await fetch(dataUrl, { headers: { Accept: "application/json" } });
+            render(await r.json());
+        } catch (err) { console.warn("Suivi indisponible", err); }
+    }
+    document.getElementById("fit").addEventListener("click", () => { focused = null; if (bounds && bounds.isValid()) map.fitBounds(bounds, { padding: [30, 30] }); load(); });
+    load();
+    setInterval(load, 30000);
+})();
+</script>
+{% endblock %}

@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% load ui %}
+
+{% block title %}Accès refusé{% endblock %}
+{% block page_title %}Accès refusé{% endblock %}
+
+{% block content %}
+<div class="card" style="max-width:640px">
+    <div class="card-body stack" style="gap:14px;padding:26px">
+        <div class="row"><span class="kpi-icon red">{% icon "shield" %}</span><h2>Cette page n'est pas accessible avec votre compte</h2></div>
+        <p style="font-size:14px;color:var(--text-2)">
+            {% if reason %}{{ reason }}{% elif not current_role %}Votre compte n'a pas encore de rôle. Demandez à un administrateur de vous en attribuer un.{% else %}Votre rôle (<strong>{{ role_label|lower }}</strong>) ne permet pas d'ouvrir cette page. Si vous en avez besoin, demandez à un administrateur.{% endif %}
+        </p>
+        <div class="row">
+            {% if is_driver %}<a class="btn btn-primary" href="{% url 'accounts:my_routes' %}">Mes tournées</a>
+            {% elif current_role %}<a class="btn btn-primary" href="{% url 'dashboard' %}">Tableau de bord</a>{% endif %}
+        </div>
+    </div>
+</div>
+{% endblock %}

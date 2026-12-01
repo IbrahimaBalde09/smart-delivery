@@ -1,0 +1,276 @@
+{% load static ui %}<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Feuille de route · {{ route.vehicle.name }} · {{ job.delivery_date|date:"d/m/Y" }}</title>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+    <link rel="stylesheet" href="{% static 'css/styles.css' %}?v={{ asset_version }}">
+    <style>
+        body { background: #f4f6fb; }
+        .sheet { max-width: 980px; margin: 0 auto; padding: 24px; display: flex; flex-direction: column; gap: 18px; }
+        .toolbar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; justify-content: space-between; }
+        .sheet-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; padding: 20px 22px; border-top: 5px solid var(--route); }
+        .meta { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; }
+        .meta div { border: 1px solid var(--border); border-radius: 10px; padding: 8px 12px; background: white; }
+        .meta span { display: block; font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+        .meta strong { font-size: 16px; font-variant-numeric: tabular-nums; }
+        #sheet-map { height: 460px; border-radius: 0 0 var(--radius) var(--radius); }
+        .address-label { background: white; border: 1px solid var(--border-strong); border-radius: 8px; box-shadow: var(--shadow); padding: 3px 7px; font: 600 11px/1.3 var(--font); color: var(--text); white-space: nowrap; }
+        .address-label::before { display: none; }
+        .address-label b { color: var(--route); margin-right: 3px; }
+        .hide-labels .address-label { display: none; }
+
+        .itinerary { display: flex; flex-direction: column; }
+        .leg { display: grid; grid-template-columns: 46px 1fr; gap: 0 14px; }
+        .leg-rail { display: flex; flex-direction: column; align-items: center; }
+        .leg-rail .line { flex: 1; width: 3px; background: var(--route); opacity: .35; min-height: 16px; }
+        .leg-num { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; color: white; font-weight: 700; background: var(--route); box-shadow: 0 0 0 3px white, 0 0 0 4px var(--route); flex: none; }
+        .leg-num.depot { border-radius: 9px; background: #0f172a; box-shadow: none; }
+        .leg-body { padding-bottom: 18px; }
+        .drive { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; font-size: 12.5px; color: var(--text-2); padding: 8px 12px; margin: 0 0 10px; background: var(--surface-2); border: 1px dashed var(--border-strong); border-radius: 10px; }
+        .drive strong { color: var(--text); }
+        .stop-card { background: white; border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px; box-shadow: var(--shadow); }
+        .stop-top { display: flex; justify-content: space-between; gap: 12px; align-items: flex-start; }
+        .eta { text-align: right; }
+        .eta strong { display: block; font-size: 22px; font-variant-numeric: tabular-nums; line-height: 1.1; }
+        .full-address { font-size: 15px; font-weight: 600; margin-top: 4px; }
+        .steps-list { margin: 10px 0 0; padding: 10px 12px 10px 30px; background: var(--surface-2); border-radius: 10px; font-size: 12.5px; }
+        .steps-list li { padding: 2px 0; }
+        .steps-list li span { color: var(--muted); margin-left: 6px; white-space: nowrap; }
+        details.guidance > summary { cursor: pointer; font-size: 12.5px; font-weight: 600; color: var(--brand); margin-top: 10px; list-style: none; }
+        details.guidance > summary::-webkit-details-marker { display: none; }
+        details.guidance > summary::before { content: "▸ "; }
+        details.guidance[open] > summary::before { content: "▾ "; }
+        .sign { display: inline-block; width: 140px; border-bottom: 1px solid var(--border-strong); height: 24px; vertical-align: bottom; }
+        .nav-btns { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 10px; }
+        @media (max-width: 700px) {
+            .sheet { padding: 12px; }
+            .meta { grid-template-columns: repeat(2, 1fr); }
+            .sheet-head { flex-direction: column; }
+            #sheet-map { height: 340px; }
+        }
+        @media print {
+            body { background: white; }
+            .sheet { padding: 0; max-width: none; }
+            .card, .stop-card { box-shadow: none; }
+            .stop-card { break-inside: avoid; }
+            #sheet-map { height: 520px; }
+            .map-card { break-after: page; }
+            @page { margin: 12mm; }
+        }
+    </style>
+</head>
+<body style="--route: {{ color }}">
+{% include "partials/icons.html" %}
+<div class="sheet">
+    {% include "partials/user_bar.html" %}
+    <div class="toolbar no-print">
+        <a class="btn btn-sm" href="{{ back_url }}">{% icon "arrow-left" "sm" %} {{ back_label }}</a>
+        <div class="row wrap" style="gap:8px">
+            {% for seg in full_route_links %}
+                <a class="btn btn-sm" href="{{ seg.url }}" target="_blank" rel="noopener">{% icon "route" "sm" %} Google Maps{% if full_route_links|length > 1 %} · étapes {{ seg.from }}→{{ seg.to }}{% else %} · toute la tournée{% endif %}</a>
+            {% endfor %}
+            <button class="btn btn-primary btn-sm" type="button" onclick="window.print()">{% icon "printer" "sm" %} Imprimer</button>
+        </div>
+    </div>
+
+    <section class="card sheet-head">
+        <div>
+            <div class="muted" style="font-size:12px;font-weight:600;letter-spacing:.04em">FEUILLE DE ROUTE · TOURNÉE {{ route.sequence_number }}</div>
+            <h1 style="font-size:24px;margin-top:2px">{{ route.vehicle.name }}</h1>
+            <div style="margin-top:6px"><span class="plate">{{ route.vehicle.registration_number }}</span> <span class="muted">{{ route.vehicle.get_kind_display }} · départ de {{ job.depot.name }}</span></div>
+        </div>
+        <div class="right">
+            <div style="font-size:17px;font-weight:700">{{ job.delivery_date|date:"l j F Y"|capfirst }}</div>
+            <div class="muted">Départ {{ route.start_time|time:"H:i" }} · retour prévu {{ route.end_time|time:"H:i" }}</div>
+        </div>
+    </section>
+
+    <div class="meta">
+        <div><span>Livraisons</span><strong>{{ rows|length }}</strong></div>
+        <div><span>Distance</span><strong>{{ route.total_distance_km|fr_number:1 }} km</strong></div>
+        <div><span>Durée</span><strong>{{ route.total_duration_minutes|duration }}</strong></div>
+        <div><span>Charge</span><strong>{{ route.total_load_kg|fr_number }} kg</strong></div>
+        <div><span>Retour au plus tard</span><strong>{{ route.return_p90|time:"H:i"|default:"—" }}</strong></div>
+    </div>
+
+    <section class="card map-card">
+        <div class="card-head" style="padding-bottom:12px">
+            <div><h2>Itinéraire optimal</h2><p>Le trajet à suivre, dans l'ordre des numéros. Chaque point affiche l'adresse exacte de livraison.</p></div>
+            <div class="row no-print" style="gap:6px">
+                <button class="btn btn-sm" type="button" id="toggle-labels">Masquer les adresses</button>
+                <button class="btn btn-sm" type="button" id="fit-all">{% icon "layers" "sm" %} Vue d'ensemble</button>
+            </div>
+        </div>
+        <div id="sheet-map"></div>
+    </section>
+
+    {% if not guidance %}
+    <div class="callout warn no-print">{% icon "info" %}<div><strong>Guidage détaillé indisponible</strong>Le service d'itinéraires ne répond pas pour le moment. La carte et les boutons de navigation GPS (Google Maps, Waze) restent utilisables.</div></div>
+    {% endif %}
+
+    <section class="card">
+        <div class="card-head" style="padding-bottom:6px">
+            <div><h2>Déroulé de la tournée</h2><p>Pour chaque livraison : à quelle heure partir, la route à suivre, l'heure d'arrivée et la marge par rapport au créneau du client.</p></div>
+            {% if guidance %}<button class="btn btn-sm no-print" type="button" id="expand-all">Tout déplier</button>{% endif %}
+        </div>
+        <div class="card-body itinerary">
+            <div class="leg">
+                <div class="leg-rail"><span class="leg-num depot">{% icon "warehouse" "sm" %}</span><span class="line"></span></div>
+                <div class="leg-body">
+                    <div class="stop-card">
+                        <div class="stop-top">
+                            <div><span class="trip-label">Départ du dépôt</span><div class="full-address">{{ job.depot.name }}</div><div class="muted">{{ job.depot.address }}, {{ job.depot.postal_code }} {{ job.depot.city }}</div></div>
+                            <div class="eta"><span class="trip-label">Départ</span><strong>{{ route.start_time|time:"H:i" }}</strong></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            {% for row in rows %}
+            {% with stop=row.stop order=row.stop.order %}
+            <div class="leg">
+                <div class="leg-rail"><span class="leg-num">{{ stop.stop_number }}</span><span class="line"></span></div>
+                <div class="leg-body">
+                    <div class="drive">
+                        {% icon "truck" "sm" %}
+                        <span>Partir de <strong>{{ row.from_label }}</strong> à <strong>{{ row.leave_at|time:"H:i" }}</strong></span>
+                        <span>· {{ row.leg_km|fr_number:1 }} km{% if row.leg_minutes %} · ≈ {{ row.leg_minutes }} min de route{% endif %}</span>
+                        {% if stop.wait_minutes %}<span>· arrivé en avance : attendre {{ stop.wait_minutes }} min l'ouverture du créneau</span>{% endif %}
+                    </div>
+                    <div class="stop-card" id="stop-{{ stop.stop_number }}">
+                        <div class="stop-top">
+                            <div>
+                                <span class="trip-label">Livraison {{ stop.stop_number }} · {{ order.reference }}</span>
+                                <div class="full-address">{{ row.address }}</div>
+                                <div><strong>{{ order.customer_name }}</strong>{% if order.customer_phone %} · <a href="tel:{{ order.customer_phone|cut:' ' }}">{{ order.customer_phone }}</a>{% endif %}</div>
+                                <div class="muted" style="font-size:12.5px;margin-top:2px">{{ order.demand_kg|fr_number:1 }} kg · {{ order.volume_m3|fr_number:2 }} m³{% if order.notes %} · {{ order.notes }}{% endif %}</div>
+                            </div>
+                            <div class="eta">
+                                <span class="trip-label">Arrivée prévue</span>
+                                <strong>{{ stop.estimated_arrival_time|time:"H:i" }}</strong>
+                                <div style="font-size:12px;margin-top:4px">Créneau {{ order.time_window_label }}</div>
+                                {% if row.margin is not None %}
+                                    <span class="badge {% if row.margin >= 30 %}badge-green{% elif row.margin >= 10 %}badge-amber{% else %}badge-red{% endif %} plain" style="margin-top:4px">
+                                        {% if row.margin >= 0 %}Marge {{ row.margin|duration }}{% else %}Hors créneau{% endif %}
+                                    </span>
+                                {% endif %}
+                            </div>
+                        </div>
+
+                        <div class="nav-btns no-print">
+                            <a class="btn btn-sm" href="{{ row.gmaps }}" target="_blank" rel="noopener">{% icon "route" "sm" %} Guidage Google Maps</a>
+                            <a class="btn btn-sm" href="{{ row.waze }}" target="_blank" rel="noopener">{% icon "pin" "sm" %} Waze</a>
+                            <button class="btn btn-sm btn-ghost" type="button" data-leg="{{ forloop.counter0 }}">{% icon "layers" "sm" %} Voir ce trajet sur la carte</button>
+                        </div>
+
+                        {% if row.leg and row.leg.steps %}
+                        <details class="guidance">
+                            <summary>Itinéraire détaillé jusqu'à cette adresse ({{ row.leg.steps|length }} étapes)</summary>
+                            <ol class="steps-list">
+                                {% for step in row.leg.steps %}<li>{{ step.text }}<span>{{ step.distance }}</span></li>{% endfor %}
+                                <li><strong>Arrivée : {{ row.address }}</strong></li>
+                            </ol>
+                        </details>
+                        {% endif %}
+
+                        <div style="margin-top:12px;font-size:12px" class="muted">Livré à ____ h ____ · Signature <span class="sign"></span></div>
+                    </div>
+                </div>
+            </div>
+            {% endwith %}
+            {% endfor %}
+
+            <div class="leg">
+                <div class="leg-rail"><span class="leg-num depot">{% icon "warehouse" "sm" %}</span></div>
+                <div class="leg-body">
+                    <div class="drive">
+                        {% icon "truck" "sm" %}
+                        <span>Retour au dépôt{% if back.km %} · {{ back.km|fr_number:1 }} km{% endif %}{% if back.minutes %} · ≈ {{ back.minutes }} min de route{% endif %}</span>
+                        {% if back.gmaps %}<a class="no-print" href="{{ back.gmaps }}" target="_blank" rel="noopener">Guidage</a>{% endif %}
+                    </div>
+                    <div class="stop-card">
+                        <div class="stop-top">
+                            <div><span class="trip-label">Arrivée au dépôt</span><div class="full-address">{{ job.depot.name }}</div><div class="muted">{{ job.depot.address }}, {{ job.depot.postal_code }} {{ job.depot.city }}</div></div>
+                            <div class="eta"><span class="trip-label">Retour prévu</span><strong>{{ route.end_time|time:"H:i" }}</strong>{% if route.return_p90 %}<div class="muted" style="font-size:12px">au plus tard ≈ {{ route.return_p90|time:"H:i" }}</div>{% endif %}</div>
+                        </div>
+                        {% if back.leg and back.leg.steps %}
+                        <details class="guidance">
+                            <summary>Itinéraire détaillé du retour ({{ back.leg.steps|length }} étapes)</summary>
+                            <ol class="steps-list">{% for step in back.leg.steps %}<li>{{ step.text }}<span>{{ step.distance }}</span></li>{% endfor %}</ol>
+                        </details>
+                        {% endif %}
+                    </div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <p class="muted" style="font-size:11.5px">Généré par Smart Delivery · optimisation #{{ job.pk }} · heures estimées sans aléas de circulation ; « au plus tard » = 9 fois sur 10 d'après la simulation.</p>
+</div>
+
+{{ map_tile_providers|json_script:"sd-tiles" }}
+{{ map_data|json_script:"sheet-data" }}
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="{% static 'js/app.js' %}?v={{ asset_version }}"></script>
+<script>
+(function () {
+    const data = SD.data("sheet-data");
+    if (!data.depot) return;
+    const map = SD.map("sheet-map", { scrollWheelZoom: true });
+    const depot = [data.depot.lat, data.depot.lon];
+    const all = L.latLngBounds([depot]);
+
+    // Tracé complet : on préfère les tronçons détaillés du guidage, sinon le tracé enregistré.
+    const line = data.legs.length ? data.legs.flat() : (data.geometry.length ? data.geometry : [depot].concat(data.stops.map((s) => [s.lat, s.lon]), [depot]));
+    L.polyline(line, { color: "#fff", weight: 8, opacity: .9 }).addTo(map);
+    L.polyline(line, { color: data.color, weight: 4.5, opacity: .95 }).addTo(map);
+    line.forEach((p) => all.extend(p));
+
+    L.marker(depot, { icon: SD.depotIcon(), zIndexOffset: 1000 }).addTo(map)
+        .bindTooltip(`<b>Dépôt</b> ${SD.escape(data.depot.address)}`, { permanent: true, direction: "left", offset: [-18, 0], className: "address-label" });
+    data.stops.forEach((s) => {
+        L.marker([s.lat, s.lon], { icon: SD.stopIcon(s.n, data.color) }).addTo(map)
+            .bindTooltip(`<b>${s.n}</b>${SD.escape(s.address)}`, { permanent: true, direction: "right", offset: [12, 0], className: "address-label" })
+            .bindPopup(`<div class="popup-title">${s.n}. ${SD.escape(s.client)}</div>${SD.escape(s.address)}<br>Arrivée prévue <strong>${s.eta}</strong>`)
+            .on("click", () => document.getElementById("stop-" + s.n)?.scrollIntoView({ behavior: "smooth", block: "center" }));
+        all.extend([s.lat, s.lon]);
+    });
+    map.fitBounds(all, { padding: [40, 40] });
+
+    // Mise en évidence d'un trajet (tronçon entre deux livraisons)
+    let highlight = null;
+    document.querySelectorAll("[data-leg]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+            const leg = data.legs[Number(btn.dataset.leg)];
+            if (!leg || !leg.length) return;
+            if (highlight) map.removeLayer(highlight);
+            highlight = L.polyline(leg, { color: "#111827", weight: 7, opacity: .85, dashArray: "1 10", lineCap: "round" }).addTo(map);
+            document.getElementById("sheet-map").scrollIntoView({ behavior: "smooth", block: "center" });
+            map.fitBounds(highlight.getBounds(), { padding: [60, 60], maxZoom: 16 });
+        });
+    });
+    document.getElementById("fit-all").addEventListener("click", () => { if (highlight) { map.removeLayer(highlight); highlight = null; } map.fitBounds(all, { padding: [40, 40] }); });
+
+    const toggle = document.getElementById("toggle-labels");
+    toggle.addEventListener("click", () => {
+        const hidden = document.getElementById("sheet-map").classList.toggle("hide-labels");
+        toggle.textContent = hidden ? "Afficher les adresses" : "Masquer les adresses";
+    });
+
+    // Impression : toutes les consignes dépliées, carte redimensionnée.
+    const details = document.querySelectorAll("details.guidance");
+    const expand = document.getElementById("expand-all");
+    if (expand) expand.addEventListener("click", () => {
+        const open = expand.textContent === "Tout déplier";
+        details.forEach((d) => (d.open = open));
+        expand.textContent = open ? "Tout replier" : "Tout déplier";
+    });
+    window.addEventListener("beforeprint", () => { details.forEach((d) => (d.open = true)); map.invalidateSize(); map.fitBounds(all, { padding: [30, 30] }); });
+})();
+</script>
+{% include "partials/assistant.html" %}
+</body>
+</html>

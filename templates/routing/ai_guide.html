@@ -1,0 +1,138 @@
+{% extends "base.html" %}
+{% load ui %}
+
+{% block title %}Comprendre l'IA{% endblock %}
+{% block page_title %}Comprendre l'IA en 3 minutes{% endblock %}
+{% block page_subtitle %}<p class="topbar-sub">Aucune connaissance technique nécessaire. Voici ce que fait l'intelligence artificielle de Smart Delivery, et comment vous en servir.</p>{% endblock %}
+{% block actions %}<a class="btn btn-primary" href="{% url 'routing:ai_center' %}">{% icon "sparkles" %} Voir les modèles</a>{% endblock %}
+
+{% block content %}
+
+<section class="card">
+    <div class="card-body" style="padding:24px 26px">
+        <h2 style="font-size:18px;margin-bottom:8px">L'idée en une phrase</h2>
+        <p style="font-size:15px;color:var(--text-2);max-width:880px">
+            L'IA de Smart Delivery fait ce que ferait un planificateur très expérimenté : elle a « vu » des milliers de livraisons passées,
+            elle en a retenu les situations qui posent problème, et elle vous <strong>prévient à l'avance</strong> quand une situation semblable se présente.
+            <strong>Elle ne décide rien à votre place</strong> : elle vous conseille, vous restez maître de vos choix.
+        </p>
+    </div>
+</section>
+
+<div class="section-title"><h2>Comment ça marche, étape par étape</h2></div>
+<section class="guide-steps">
+    <div class="guide-step">
+        <h3>Elle apprend du passé</h3>
+        <p>Chaque livraison terminée est enregistrée : à l'heure ou en retard, client présent ou absent, temps passé sur place. C'est l'« historique ».</p>
+    </div>
+    <div class="guide-step">
+        <h3>Elle repère des habitudes</h3>
+        <p>Par exemple : « les livraisons après 17 h sont souvent en retard », « ce client est souvent absent le lundi », « cette boulangerie commande tous les mardis ».</p>
+    </div>
+    <div class="guide-step">
+        <h3>Elle prévoit</h3>
+        <p>Pour une nouvelle tournée, elle compare chaque livraison à ce qu'elle a déjà vu et donne une <strong>chance</strong> que le problème arrive, par exemple « 1 chance sur 8 ».</p>
+    </div>
+    <div class="guide-step">
+        <h3>Elle explique et conseille</h3>
+        <p>Chaque alerte dit <strong>pourquoi</strong> (« client souvent absent », « heure de pointe ») et propose une action simple : appeler, envoyer un SMS, prévenir.</p>
+    </div>
+</section>
+
+<div class="section-title"><h2>Les 5 prévisions, avec des exemples</h2></div>
+<section class="grid grid-2">
+    <div class="card"><div class="card-body stack" style="gap:10px">
+        <div class="row"><span class="kpi-icon amber">{% icon "clock" %}</span><h2>Va-t-on arriver en retard ?</h2></div>
+        <p style="font-size:13.5px">Pour chaque arrêt d'une tournée, l'IA estime la chance d'arriver en retard (plus de 15 minutes, ou après la fin du créneau du client).</p>
+        <div class="example"><strong>Exemple :</strong> « Arrêt n° 17, arrivée prévue à 17 h 40 en heure de pointe, quartier embouteillé : <strong>risque élevé, environ 1 chance sur 3</strong>. Conseil : prévenir le client d'un possible décalage. »</div>
+        <p class="muted" style="font-size:12.5px">Où le voir : page d'une tournée, encadré « Alertes de l'IA » et colonne « Risque IA ».</p>
+    </div></div>
+    <div class="card"><div class="card-body stack" style="gap:10px">
+        <div class="row"><span class="kpi-icon red">{% icon "alert" %}</span><h2>Le client sera-t-il là ?</h2></div>
+        <p style="font-size:13.5px">L'IA estime la chance qu'une livraison échoue : client absent, magasin fermé, colis refusé, accès impossible. Un échec coûte cher : il faut revenir.</p>
+        <div class="example"><strong>Exemple :</strong> « Salon Dupont : 12 absences sur 40 livraisons, passage prévu à 12 h 30 (souvent fermé le midi) : <strong>risque élevé</strong>. Conseil : appeler la veille pour confirmer. »</div>
+        <p class="muted" style="font-size:12.5px">Où le voir : page d'une tournée, page « Analyse de risque ».</p>
+    </div></div>
+    <div class="card"><div class="card-body stack" style="gap:10px">
+        <div class="row"><span class="kpi-icon teal">{% icon "gauge" %}</span><h2>Combien de temps chez chaque client ?</h2></div>
+        <p style="font-size:13.5px">Le temps saisi à la commande est souvent trop optimiste. L'IA estime le temps <strong>réellement</strong> passé sur place (colis lourd, restaurant, stationnement difficile…).</p>
+        <div class="example"><strong>Exemple :</strong> « Temps saisi : 10 min. Temps prévu par l'IA : 16 min (colis de 180 kg, restaurant). » L'optimiseur utilise directement ce temps : les horaires annoncés sont plus justes.</div>
+        <p class="muted" style="font-size:12.5px">Où le voir : case « Optimiser avec l'IA » lors du lancement d'une optimisation.</p>
+    </div></div>
+    <div class="card"><div class="card-body stack" style="gap:10px">
+        <div class="row"><span class="kpi-icon">{% icon "calendar" %}</span><h2>Qui va commander cette semaine ?</h2></div>
+        <p style="font-size:13.5px">À partir des habitudes de chaque client, l'IA estime qui va probablement commander dans les 7 prochains jours, et combien de commandes arriveront par quartier.</p>
+        <div class="example"><strong>Exemple :</strong> « Mardi : 45 commandes déjà reçues, <strong>environ 30 de plus attendues</strong>. La boulangerie Martin commande presque tous les mardis : très probable. » Vous prévoyez assez de véhicules à l'avance.</div>
+        <p class="muted" style="font-size:12.5px">Où le voir : menu Intelligence, « Commandes probables ».</p>
+    </div></div>
+    <div class="card"><div class="card-body stack" style="gap:10px">
+        <div class="row"><span class="kpi-icon sky">{% icon "chart" %}</span><h2>Quel volume dans 2 semaines ?</h2></div>
+        <p style="font-size:13.5px">L'IA prolonge la tendance des mois passés (jours de la semaine, saisons, fêtes) pour annoncer le nombre de commandes jour par jour, avec une fourchette.</p>
+        <div class="example"><strong>Exemple :</strong> « Vendredi : entre 60 et 80 commandes, le plus probable 70. Il faudra 5 véhicules : prévoir 1 renfort. »</div>
+        <p class="muted" style="font-size:12.5px">Où le voir : menu Intelligence, « Prévision de demande ».</p>
+    </div></div>
+    <div class="card"><div class="card-body stack" style="gap:10px">
+        <div class="row"><span class="kpi-icon green">{% icon "dice" %}</span><h2>Et si la circulation est mauvaise ?</h2></div>
+        <p style="font-size:13.5px">En plus, chaque tournée est « rejouée » des centaines de fois avec des embouteillages et des imprévus différents, comme un simulateur, pour voir à quelle heure on rentre au pire.</p>
+        <div class="example"><strong>Exemple :</strong> « Retour prévu à 16 h 30, mais 9 fois sur 10 avant 17 h 05. Pas d'heures supplémentaires à craindre. »</div>
+        <p class="muted" style="font-size:12.5px">Où le voir : page « Analyse de risque » d'une tournée.</p>
+    </div></div>
+</section>
+
+<div class="section-title"><h2>Comment lire les indications</h2></div>
+<section class="grid grid-3">
+    <div class="card"><div class="card-body stack" style="gap:8px">
+        <h3>Les niveaux de risque</h3>
+        <p style="font-size:13px"><span class="level green">Faible</span> : rien à faire.</p>
+        <p style="font-size:13px"><span class="level amber">À surveiller</span> : un SMS ou un coup d'œil suffit.</p>
+        <p style="font-size:13px"><span class="level red">Élevé</span> : agir avant le départ (appeler, déplacer l'arrêt).</p>
+    </div></div>
+    <div class="card"><div class="card-body stack" style="gap:8px">
+        <h3>« 1 chance sur 8 »</h3>
+        <p style="font-size:13px">C'est une <strong>chance</strong>, pas une certitude. Sur 8 livraisons de ce type, environ 1 pose problème. L'IA peut se tromper sur une livraison précise, mais sur l'ensemble de la journée, ses chiffres sont justes.</p>
+    </div></div>
+    <div class="card"><div class="card-body stack" style="gap:8px">
+        <h3>La note de fiabilité {% stars 4 %}</h3>
+        <p style="font-size:13px">Chaque modèle reçoit une note sur 5 étoiles, calculée en le testant sur les 4 dernières semaines, <strong>qu'il n'avait jamais vues</strong>. C'est comme un examen surprise : la note reflète ce qu'il vaut vraiment.</p>
+    </div></div>
+</section>
+
+<div class="section-title"><h2>Questions fréquentes</h2></div>
+<section class="card faq">
+    <details open><summary>L'IA décide-t-elle à ma place ?</summary>
+        <p>Non. L'optimiseur calcule les tournées (il respecte vos règles : capacités, horaires, créneaux), et l'IA ajoute des <strong>conseils</strong>. Vous pouvez désactiver l'IA à chaque optimisation en décochant « Optimiser avec l'IA ».</p></details>
+    <details><summary>D'où viennent les informations utilisées ?</summary>
+        <p>L'IA apprend uniquement à partir de vos données : commandes, livraisons passées, véhicules. S'y ajoute la météo prévue, fournie par le service gratuit Open-Meteo, qui ne reçoit que la position du dépôt.
+        Pour calculer les itinéraires, les coordonnées GPS des adresses sont transmises au service cartographique OSRM. Pour placer une nouvelle adresse sur la carte, son texte est transmis à l'API Adresse de l'État.
+        Les noms et téléphones des clients ne sont jamais envoyés à l'extérieur.</p></details>
+    <details><summary>Que faire quand une alerte apparaît ?</summary>
+        <p>Lisez la raison indiquée, puis suivez l'action conseillée : appel ou SMS au client, ou simple vigilance du chauffeur. Une alerte n'est pas une erreur du planning : c'est une information pour agir avant qu'il soit trop tard.</p></details>
+    <details><summary>L'IA peut-elle se tromper ?</summary>
+        <p>Oui, comme une prévision météo. C'est pour cela qu'elle parle en « chances » et qu'elle affiche sa note de fiabilité. Plus l'historique est riche, plus elle est précise.</p></details>
+    <details><summary>Faut-il la « mettre à jour » ?</summary>
+        <p>Oui, de temps en temps (par exemple chaque semaine), pour qu'elle apprenne des livraisons récentes. Un seul clic suffit : bouton « Réentraîner les modèles » dans le Centre IA. Cela prend environ une minute.</p></details>
+    <details><summary>Pourquoi deux chiffres différents pour le volume de demain ?</summary>
+        <p>Deux méthodes se complètent : l'une regarde chaque client un par un (ses habitudes), l'autre regarde la tendance globale du dépôt. Si elles sont proches, la prévision est solide ; si elles divergent, prévoyez une marge.</p></details>
+    <details><summary>Les données de cette démonstration sont-elles réelles ?</summary>
+        <p>Non. Les clients et leur historique sont simulés pour la démonstration. Avec vos vraies livraisons, l'IA apprendra vos propres habitudes.</p></details>
+</section>
+
+<div class="section-title"><h2>Petit lexique</h2></div>
+<section class="card">
+    <dl class="glossary" style="margin:0">
+        <div><dt>Intelligence artificielle (IA)</dt><dd>Un programme qui apprend à partir d'exemples, au lieu de suivre uniquement des règles écrites à la main.</dd></div>
+        <div><dt>Modèle</dt><dd>Le résultat de cet apprentissage : une « mémoire » qui sait faire une prévision précise (retard, absence…).</dd></div>
+        <div><dt>Historique</dt><dd>L'ensemble des livraisons passées, avec ce qui s'est réellement passé.</dd></div>
+        <div><dt>Entraîner / réentraîner</dt><dd>Faire apprendre (ou réapprendre) le modèle à partir de l'historique le plus récent.</dd></div>
+        <div><dt>Probabilité, chance</dt><dd>À quel point un événement est probable : « 1 chance sur 4 » = 25 %.</dd></div>
+        <div><dt>Fourchette (intervalle)</dt><dd>Les valeurs basse et haute entre lesquelles le résultat tombera dans 8 cas sur 10.</dd></div>
+        <div><dt>Fiabilité</dt><dd>À quel point le modèle a vu juste lors d'un test sur des semaines qu'il ne connaissait pas.</dd></div>
+        <div><dt>Optimiseur</dt><dd>Le calcul qui construit les tournées les moins coûteuses en respectant toutes vos contraintes. Ce n'est pas de l'IA « apprenante » : il suit des règles mathématiques.</dd></div>
+    </dl>
+</section>
+
+<div class="row" style="justify-content:center;gap:10px;padding:8px 0 4px">
+    <a class="btn btn-primary btn-lg" href="{% url 'routing:optimization_job_create' %}">{% icon "zap" %} Essayer : lancer une optimisation avec l'IA</a>
+    <a class="btn btn-lg" href="{% url 'routing:anticipation' %}">{% icon "calendar" %} Voir les commandes probables</a>
+</div>
+{% endblock %}
