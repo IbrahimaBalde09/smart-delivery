@@ -46,21 +46,21 @@
 
 {% if ai_stops %}
 <section class="card">
-    <div class="card-head"><div><h2>Prédictions de l'IA (historique réel)</h2><p>Modèles appris sur les livraisons passées : probabilité d'échec, de retard, retard attendu et temps de service, avec les raisons</p></div></div>
+    <div class="card-head"><div><h2>Ce que prévoit l'IA, livraison par livraison {% help "Ces prévisions viennent de l'expérience des livraisons passées (à la différence de la simulation de trafic ci-dessus, qui rejoue la tournée avec des embouteillages au hasard). Les deux approches se complètent." %}</h2><p>Classées de la plus risquée à la moins risquée. Survolez un niveau pour voir la chance exacte.</p></div></div>
     <div class="card-body flush table-wrap" style="margin-top:12px">
         <table class="table table-compact">
-            <thead><tr><th>Tournée</th><th>Commande</th><th>Client</th><th>Échec</th><th>Retard</th><th class="right">Retard attendu</th><th class="right">Service prédit</th><th>Raisons</th></tr></thead>
+            <thead><tr><th>Tournée</th><th>Commande</th><th>Client</th><th>Absence</th><th>Retard</th><th class="right">Retard probable</th><th class="right">Temps sur place</th><th>Pourquoi</th></tr></thead>
             <tbody>
             {% for stop in ai_stops|slice:":25" %}
                 <tr>
                     <td><span class="stop-marker" style="background:{{ stop.route_color }};width:22px;height:22px;font-size:10.5px;display:inline-grid">{{ stop.route_number }}</span></td>
                     <td class="mono strong">{{ stop.order.reference }}</td>
                     <td>{{ stop.order.customer_name }}</td>
-                    <td><span class="prob"><span class="bar {% if stop.ml_failure_probability >= 0.25 %}red{% elif stop.ml_failure_probability >= 0.10 %}amber{% else %}green{% endif %}"><span style="width:{{ stop.ml_failure_probability|pct_int }}%"></span></span>{{ stop.ml_failure_probability|pct }}</span></td>
-                    <td><span class="prob"><span class="bar {% if stop.ml_late_probability >= 0.15 %}red{% elif stop.ml_late_probability >= 0.08 %}amber{% else %}green{% endif %}"><span style="width:{{ stop.ml_late_probability|pct_int }}%"></span></span>{{ stop.ml_late_probability|pct }}</span></td>
-                    <td class="right num">{{ stop.ml_expected_delay|floatformat:0 }} min</td>
-                    <td class="right num">{{ stop.ml_service_minutes|floatformat:0 }} min <span class="faint">/ {{ stop.order.service_time_minutes }}</span></td>
-                    <td style="font-size:12px">{% for r in stop.ml_reasons %}<div>· {{ r.text }}</div>{% empty %}<span class="faint">Risque normal</span>{% endfor %}</td>
+                    <td title="{{ stop.ml_failure_probability|chance|capfirst }} ({{ stop.ml_failure_probability|pct }})"><span class="level {{ stop.ml_failure_probability|risk_tone:'failure' }}">{{ stop.ml_failure_probability|risk_label:'failure' }}</span></td>
+                    <td title="{{ stop.ml_late_probability|chance|capfirst }} ({{ stop.ml_late_probability|pct }})"><span class="level {{ stop.ml_late_probability|risk_tone:'late' }}">{{ stop.ml_late_probability|risk_label:'late' }}</span></td>
+                    <td class="right num">{% if stop.ml_expected_delay > 1 %}≈ {{ stop.ml_expected_delay|floatformat:0 }} min{% else %}<span class="faint">à l'heure</span>{% endif %}</td>
+                    <td class="right num">≈ {{ stop.ml_service_minutes|floatformat:0 }} min <span class="faint">(saisi {{ stop.order.service_time_minutes }})</span></td>
+                    <td style="font-size:12px">{% for r in stop.ml_reasons %}<div>· {{ r.text }}</div>{% empty %}<span class="faint">Rien d'inhabituel</span>{% endfor %}</td>
                 </tr>
             {% endfor %}
             </tbody>

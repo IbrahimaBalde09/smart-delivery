@@ -325,7 +325,7 @@ class AITests(TestCase):
             self.assertGreater(stop.ml_service_minutes, 0)
             self.assertIsInstance(stop.ml_reasons, list)
         response = self.client.get(reverse("routing:optimization_job_detail", args=[job.pk]))
-        self.assertContains(response, "Risque IA")
+        self.assertContains(response, "Avis de l")
         self.assertEqual(self.client.get(reverse("routing:optimization_job_risk", args=[job.pk])).status_code, 200)
 
     def test_anticipation_and_pages(self):
@@ -342,3 +342,29 @@ class AITests(TestCase):
         api = self.client.get(f"/api/ai/anticipation/?depot={depot.pk}").json()
         self.assertIn("expected_total", api)
         self.assertEqual(len(self.client.get("/api/ai/models/").json()), 5)
+
+
+class PlainLanguageTests(TestCase):
+    def test_filters_speak_plainly(self):
+        from .templatetags.ui import chance, likelihood, risk_label
+
+        self.assertEqual(chance(0.125), "environ 1 chance sur 8")
+        self.assertEqual(chance(0.7), "environ 7 chances sur 10")
+        self.assertEqual(risk_label(0.30, "failure"), "Élevé")
+        self.assertEqual(risk_label(0.12, "failure"), "À surveiller")
+        self.assertEqual(risk_label(0.03, "late"), "Faible")
+        self.assertEqual(likelihood(0.85), "Très probable")
+
+    def test_verdict_sentences(self):
+        from .ai.plain import verdict
+
+        v = verdict("late", {"auc": 0.88, "top10_capture": 0.44})
+        self.assertEqual(v["stars"], 5)
+        self.assertIn("44 %", v["sentence"])
+        v = verdict("service", {"mae": 2.5, "mae_baseline": 4.1, "improvement_pct": 39})
+        self.assertIn("2,5 minutes", v["sentence"])
+
+    def test_guide_and_center_render_without_models(self):
+        self.assertContains(self.client.get(reverse("routing:ai_guide")), "Comprendre l")
+        with override_settings(ML_MODELS_DIR=EMPTY_MODELS_DIR):
+            self.assertContains(self.client.get(reverse("routing:ai_center")), "Pas encore prête")

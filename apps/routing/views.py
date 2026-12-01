@@ -479,20 +479,6 @@ def demand_prediction_view(request):
 # ---------------------------------------------------------------------------
 
 TRAINING_FLAG = "ai-training-running"
-MODEL_DESCRIPTIONS = {
-    "late": ("Prédit, avant le départ, si une livraison arrivera en retard (> 15 min ou hors créneau).",
-             "Signaler les arrêts à risque, prévenir les clients, ajuster la tournée."),
-    "delay": ("Estime le retard en minutes de chaque arrêt planifié.",
-              "Afficher une heure d'arrivée réaliste au client."),
-    "failure": ("Prédit le risque d'échec de livraison : client absent, établissement fermé, refus, accès impossible.",
-                "Appeler le client la veille, déplacer l'arrêt, éviter un second passage."),
-    "service": ("Prédit le temps réellement passé chez le client (souvent sous-estimé à la saisie).",
-                "Utilisé par l'optimiseur à la place du temps déclaré : plannings plus fiables."),
-    "propensity": ("Probabilité que chaque client commande un jour donné, jusqu'à 7 jours à l'avance.",
-                   "Anticiper les volumes par quartier, préparer la flotte et les stocks."),
-}
-
-
 def _train_in_background():
     from django.core.cache import cache
     from django.db import close_old_connections
@@ -528,10 +514,18 @@ def ai_center_view(request):
 
     from .models import MLModel
 
+    from django.utils.safestring import mark_safe
+
+    from .ai.plain import MODEL_GUIDE, demand_verdict, verdict
+
     records = {m.name: m for m in MLModel.objects.all()}
     cards = []
-    for name, (what, use) in MODEL_DESCRIPTIONS.items():
-        cards.append({"name": name, "record": records.get(name), "what": what, "use": use})
+    for name, guide in MODEL_GUIDE.items():
+        record = records.get(name)
+        v = verdict(name, record.metrics) if record else None
+        if v:
+            v["sentence"] = mark_safe(v["sentence"])  # texte construit par nous, sans donnée utilisateur
+        cards.append({"name": name, "record": record, "guide": guide, "verdict": v})
     outcomes = DeliveryOutcome.objects
     total = outcomes.count()
     demand = forecast(None)
@@ -548,6 +542,7 @@ def ai_center_view(request):
                 "failure_rate": outcomes.filter(failed=True).count() / total if total else None,
             },
             "demand": demand,
+            "demand_verdict": demand_verdict(demand.get("backtest", {}).get("mape")) if demand.get("ready") else None,
             "charts": {
                 name: {
                     "calibration": r.metrics.get("calibration"),
@@ -558,6 +553,10 @@ def ai_center_view(request):
             },
         },
     )
+
+
+def ai_guide_view(request):
+    return render(request, "routing/ai_guide.html")
 
 
 def anticipation_view(request):

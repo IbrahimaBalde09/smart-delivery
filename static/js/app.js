@@ -105,6 +105,14 @@
         if (message && !window.confirm(message)) event.preventDefault();
     });
 
+    // Bandeaux de découverte de l'IA : masquables, mémorisés dans le navigateur.
+    document.querySelectorAll("[data-onboarding]").forEach((box) => {
+        const key = "sd-onboarding-" + box.dataset.onboarding;
+        if (!localStorage.getItem(key)) box.classList.remove("hidden");
+        const close = box.querySelector("[data-dismiss-onboarding]");
+        if (close) close.addEventListener("click", () => { localStorage.setItem(key, "1"); box.remove(); });
+    });
+
     // Les toasts disparaissent seuls.
     window.addEventListener("load", () => {
         setTimeout(() => document.querySelectorAll(".toast").forEach((t) => t.remove()), 7000);

@@ -9,7 +9,7 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500&display=swap" rel="stylesheet">
     {% block head_extra %}{% endblock %}
-    <link rel="stylesheet" href="{% static 'css/styles.css' %}">
+    <link rel="stylesheet" href="{% static 'css/styles.css' %}?v={{ asset_version }}">
 </head>
 <body>
 {% include "partials/icons.html" %}
@@ -35,6 +35,7 @@
             <a href="{% url 'routing:multi_depot_optimization' %}" class="{% if nav_section == 'routing:multi_depot_optimization' %}active{% endif %}">{% icon "layers" %} Multi-dépôts</a>
 
             <div class="nav-label">Intelligence</div>
+            <a href="{% url 'routing:ai_guide' %}" class="{% if nav_section == 'routing:ai_guide' %}active{% endif %}">{% icon "info" %} Comprendre l'IA</a>
             <a href="{% url 'routing:ai_center' %}" class="{% if nav_section == 'routing:ai_center' %}active{% endif %}">{% icon "sparkles" %} Centre IA</a>
             <a href="{% url 'routing:anticipation' %}" class="{% if nav_section == 'routing:anticipation' %}active{% endif %}">{% icon "calendar" %} Commandes probables</a>
             <a href="{% url 'routing:demand_prediction' %}" class="{% if nav_section == 'routing:demand_prediction' %}active{% endif %}">{% icon "chart" %} Prévision de demande</a>
@@ -88,7 +89,7 @@
 {% endif %}
 
 <script>window.SD_TILES = { url: "{{ map_tile_url|escapejs }}", attribution: "{{ map_tile_attribution|escapejs }}" };</script>
-<script src="{% static 'js/app.js' %}"></script>
+<script src="{% static 'js/app.js' %}?v={{ asset_version }}"></script>
 {% block scripts %}{% endblock %}
 </body>
 </html>

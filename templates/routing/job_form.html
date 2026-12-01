@@ -60,7 +60,7 @@
                     <label class="row" style="gap:10px;cursor:pointer;border:1px solid var(--border-strong);border-radius:12px;padding:12px 14px;font-weight:500">
                         {{ form.use_ai }}
                         <span><strong style="display:flex;align-items:center;gap:6px">{% icon "sparkles" "sm" %} Optimiser avec l'IA</strong>
-                        <span class="muted" style="font-size:12px">Temps de service prédits à partir de l'historique (au lieu des temps déclarés), puis prédiction du risque de retard et d'échec de chaque arrêt, avec les raisons.</span></span>
+                        <span class="muted" style="font-size:12px">Recommandé. L'IA estime le temps réellement nécessaire chez chaque client, pour des horaires plus justes. Elle signale aussi les livraisons à risque (client absent, retard), avec leurs raisons et un conseil. <a href="{% url 'routing:ai_guide' %}" target="_blank">En savoir plus</a></span></span>
                     </label>
                 </div>
                 <div class="field">

@@ -11,6 +11,7 @@
 {% endblock %}
 
 {% block content %}
+{% include "partials/ai_onboarding.html" with key="dashboard" title="Votre assistant IA est prêt" text="Il prévient à l'avance des livraisons à risque (client absent, retard) et des commandes à venir, avec des explications simples. Aucune connaissance technique n'est nécessaire." %}
 <section class="kpis">
     <div class="kpi hero">
         <div class="kpi-top">Économies (30 jours) <span class="kpi-icon">{% icon "euro" %}</span></div>
@@ -102,7 +103,7 @@
 <section class="grid grid-2">
     <div class="card">
         <div class="card-head">
-            <div><h2>{% icon "calendar" %} Demain : commandes attendues</h2><p>Déjà reçues + attendues selon l'IA (habitudes de chaque client)</p></div>
+            <div><h2>{% icon "calendar" %} Demain : combien de livraisons ? {% help "Commandes déjà reçues pour demain, plus celles que l'IA s'attend encore à recevoir d'après les habitudes de chaque client." %}</h2><p>Déjà reçues + attendues selon l'IA</p></div>
             <a class="btn btn-sm" href="{% url 'routing:anticipation' %}?date={{ tomorrow|date:'Y-m-d' }}">Détail par client {% icon "arrow-right" "sm" %}</a>
         </div>
         <div class="card-body flush" style="margin-top:10px">
@@ -119,7 +120,7 @@
         </div>
     </div>
     <div class="card">
-        <div class="card-head"><div><h2>{% icon "alert" %} Vigilance du jour</h2><p>Arrêts planifiés aujourd'hui avec un risque élevé d'échec ou de retard</p></div></div>
+        <div class="card-head"><div><h2>{% icon "alert" %} Vigilance du jour {% help "Livraisons d'aujourd'hui pour lesquelles l'IA voit un risque nettement plus élevé que d'habitude que le client soit absent ou que l'on arrive en retard." %}</h2><p>Livraisons d'aujourd'hui que l'IA conseille de surveiller</p></div></div>
         <div class="card-body stack">
             <div class="row" style="gap:14px">
                 <div class="kpi-value" style="margin:0">{{ risky_today }}</div>
