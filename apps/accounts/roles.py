@@ -44,6 +44,7 @@ ADMIN_ONLY_PAGES = {
     "accounts:user_list",
     "accounts:user_create",
     "accounts:user_edit",
+    "accounts:user_credentials",
     "logistics:depot_create",
     "logistics:depot_edit",
     "logistics:vehicle_create",

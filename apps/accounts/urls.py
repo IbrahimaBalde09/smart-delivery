@@ -12,5 +12,6 @@ urlpatterns = [
     path("mes-tournees/", views.my_routes_view, name="my_routes"),
     path("utilisateurs/", views.user_list_view, name="user_list"),
     path("utilisateurs/nouveau/", views.user_create_view, name="user_create"),
+    path("utilisateurs/fiche-acces/", views.user_credentials_view, name="user_credentials"),
     path("utilisateurs/<int:pk>/", views.user_edit_view, name="user_edit"),
 ]

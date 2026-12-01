@@ -9,4 +9,9 @@ class IsPlannerOrAdmin(BasePermission):
     message = "Accès réservé aux planificateurs et administrateurs."
 
     def has_permission(self, request, view):
-        return role_of(request.user) in (PLANNER, ADMIN)
+        if role_of(request.user) not in (PLANNER, ADMIN):
+            return False
+        # Mot de passe provisoire pas encore changé : pas d'accès à l'API.
+        from .models import Profile
+
+        return not Profile.objects.filter(user=request.user, must_change_password=True).exists()

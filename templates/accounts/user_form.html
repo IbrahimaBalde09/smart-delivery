@@ -4,15 +4,17 @@
 {% block title %}{{ title }}{% endblock %}
 {% block crumbs %}<div class="crumbs"><a href="{% url 'accounts:user_list' %}">Utilisateurs</a> / {{ title }}</div>{% endblock %}
 {% block page_title %}{{ title }}{% endblock %}
+{% block page_subtitle %}<p class="topbar-sub">{% if creating %}Renseignez la personne : l'identifiant et le mot de passe peuvent être créés automatiquement.{% else %}Modifier le compte, ses droits ou réinitialiser son mot de passe.{% endif %}</p>{% endblock %}
 
 {% block content %}
-<form method="post" class="card" style="max-width:900px" novalidate>
+<form method="post" class="stack" style="max-width:920px" novalidate>
     {% csrf_token %}
-    <div class="card-body stack" style="gap:20px">
-        {% if form.non_field_errors %}<div class="callout danger">{% icon "alert" %}<div>{{ form.non_field_errors|join:" " }}</div></div>{% endif %}
+    {% if form.non_field_errors %}<div class="callout danger">{% icon "alert" %}<div>{{ form.non_field_errors|join:" " }}</div></div>{% endif %}
 
-        <div class="field">
-            <label>Rôle</label>
+    {# ---------------------------------------------------------------- Rôle #}
+    <section class="card">
+        <div class="card-head"><div><h2>1. Rôle</h2><p>Ce que la personne pourra faire dans l'application</p></div></div>
+        <div class="card-body">
             <div class="role-cards">
                 {% for radio in form.role %}
                 <label>{{ radio.tag }}<span class="role-card"><strong>{{ radio.choice_label }}</strong><span>{{ descriptions|get:radio.data.value }}</span></span></label>
@@ -20,39 +22,106 @@
             </div>
             {% for e in form.role.errors %}<span class="error">{{ e }}</span>{% endfor %}
         </div>
+    </section>
 
-        <div class="form-grid">
-            {% for field in form %}
-                {% if field.name != "role" %}
-                <div class="field {% if field.field.widget.input_type == 'checkbox' %}check{% endif %} {% if field.name == 'vehicles' %}full{% endif %} {% if field.errors %}has-error{% endif %}" {% if field.name == 'vehicles' %}id="vehicles-field"{% endif %}>
-                    {% if field.field.widget.input_type == 'checkbox' %}
-                        {{ field }} <label for="{{ field.id_for_label }}">{{ field.label }}</label>
-                    {% else %}
+    {# ------------------------------------------------------------ Identité #}
+    <section class="card">
+        <div class="card-head"><div><h2>2. Identité</h2><p>Prénom et nom servent à proposer l'identifiant de connexion</p></div></div>
+        <div class="card-body form-grid">
+            {% for field in form %}{% if field.name in "first_name last_name username email phone" %}
+            <div class="field {% if field.errors %}has-error{% endif %}">
+                <label for="{{ field.id_for_label }}">{{ field.label }}{% if field.field.required %} *{% endif %}</label>
+                {{ field }}
+                {% if field.help_text %}<span class="help">{{ field.help_text }}</span>{% endif %}
+                {% for e in field.errors %}<span class="error">{{ e }}</span>{% endfor %}
+            </div>
+            {% endif %}{% endfor %}
+        </div>
+    </section>
+
+    {# ---------------------------------------------------- Véhicules (chauffeur) #}
+    <section class="card" id="vehicles-card">
+        <div class="card-head"><div><h2>3. Véhicule(s) du chauffeur</h2><p>Le chauffeur verra uniquement les tournées de ces véhicules</p></div></div>
+        <div class="card-body">
+            <div class="field {% if form.vehicles.errors %}has-error{% endif %}">
+                {{ form.vehicles }}
+                <span class="help">{{ form.vehicles.help_text }}</span>
+                {% for e in form.vehicles.errors %}<span class="error">{{ e }}</span>{% endfor %}
+            </div>
+        </div>
+    </section>
+
+    {# ---------------------------------------------------------- Mot de passe #}
+    <section class="card">
+        <div class="card-head"><div><h2><span id="pw-step">4</span>. Mot de passe et accès</h2>
+            <p>{% if creating %}La personne devra choisir son propre mot de passe à sa première connexion.{% else %}Statut du compte et réinitialisation.{% endif %}</p></div></div>
+        <div class="card-body stack" style="gap:14px">
+            {% if creating %}
+                <div class="stack" style="gap:8px">
+                    {% for radio in form.password_mode %}
+                    <label class="row" style="gap:8px;cursor:pointer;font-size:13.5px">{{ radio.tag }} {{ radio.choice_label }}</label>
+                    {% endfor %}
+                </div>
+                <div class="form-grid" id="manual-password">
+                    {% for field in form %}{% if field.name == "password1" or field.name == "password2" %}
+                    <div class="field {% if field.errors %}has-error{% endif %}">
                         <label for="{{ field.id_for_label }}">{{ field.label }}</label>
                         {{ field }}
-                    {% endif %}
-                    {% if field.help_text %}<span class="help">{{ field.help_text }}</span>{% endif %}
-                    {% for e in field.errors %}<span class="error">{{ e }}</span>{% endfor %}
+                        {% if field.help_text %}<span class="help">{{ field.help_text }}</span>{% endif %}
+                        {% for e in field.errors %}<span class="error">{{ e }}</span>{% endfor %}
+                    </div>
+                    {% endif %}{% endfor %}
                 </div>
-                {% endif %}
-            {% endfor %}
+                <div class="callout info">{% icon "info" %}<div><strong>Fiche d'accès</strong>Après l'enregistrement, une fiche d'accès (identifiant, mot de passe, adresse du site) s'affiche une seule fois : imprimez-la ou copiez-la pour la remettre à la personne.</div></div>
+            {% else %}
+                <label class="row" style="gap:9px;cursor:pointer">{{ form.is_active }} <span><strong>{{ form.is_active.label }}</strong><br><span class="help">{{ form.is_active.help_text }}</span></span></label>
+                <label class="row" style="gap:9px;cursor:pointer">{{ form.reset_password }} <span><strong>{{ form.reset_password.label }}</strong><br><span class="help">{{ form.reset_password.help_text }}</span></span></label>
+            {% endif %}
         </div>
-    </div>
-    <div class="card-foot form-actions">
+    </section>
+
+    <div class="form-actions">
         <a class="btn" href="{% url 'accounts:user_list' %}">Annuler</a>
-        <button class="btn btn-primary" type="submit">{% icon "check" %} Enregistrer</button>
+        <button class="btn btn-primary btn-lg" type="submit">{% icon "check" %} {% if creating %}Créer le compte{% else %}Enregistrer{% endif %}</button>
     </div>
 </form>
 {% endblock %}
 
 {% block scripts %}
 <script>
-// Le choix des véhicules n'a de sens que pour un chauffeur.
 (function () {
-    const box = document.getElementById("vehicles-field");
-    const sync = () => { const r = document.querySelector("input[name=role]:checked"); box.classList.toggle("hidden", !r || r.value !== "driver"); };
-    document.querySelectorAll("input[name=role]").forEach((i) => i.addEventListener("change", sync));
-    sync();
+    // Le choix des véhicules n'a de sens que pour un chauffeur.
+    const card = document.getElementById("vehicles-card");
+    const step = document.getElementById("pw-step");
+    const syncRole = () => {
+        const r = document.querySelector("input[name=role]:checked");
+        const driver = r && r.value === "driver";
+        card.classList.toggle("hidden", !driver);
+        step.textContent = driver ? "4" : "3";
+    };
+    document.querySelectorAll("input[name=role]").forEach((i) => i.addEventListener("change", syncRole));
+    syncRole();
+
+    {% if creating %}
+    // Mot de passe saisi à la main seulement si l'option est choisie.
+    const manual = document.getElementById("manual-password");
+    const syncMode = () => {
+        const m = document.querySelector("input[name=password_mode]:checked");
+        manual.classList.toggle("hidden", !m || m.value !== "manual");
+    };
+    document.querySelectorAll("input[name=password_mode]").forEach((i) => i.addEventListener("change", syncMode));
+    syncMode();
+
+    // Identifiant proposé à partir du prénom et du nom, tant qu'il n'a pas été modifié à la main.
+    const first = document.getElementById("id_first_name"), last = document.getElementById("id_last_name"), user = document.getElementById("id_username");
+    let touched = !!user.value;
+    const slug = (s) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+    const suggest = () => { if (!touched) user.value = [slug(first.value), slug(last.value)].filter(Boolean).join("."); };
+    user.addEventListener("input", () => (touched = user.value !== ""));
+    first.addEventListener("input", suggest);
+    last.addEventListener("input", suggest);
+    user.placeholder = "prenom.nom";
+    {% endif %}
 })();
 </script>
 {% endblock %}

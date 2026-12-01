@@ -516,7 +516,7 @@ details.tech[open] > summary { margin-bottom: 12px; }
 .trip-head strong { display: block; font-size: 15px; }
 .trip-label { display: block; font-size: 11px; font-weight: 600; letter-spacing: .03em; text-transform: uppercase; color: var(--muted); }
 .plate {
-    display: inline-block; margin-top: 4px; font-family: var(--mono); font-size: 12px; font-weight: 600;
+    display: inline-block; margin-top: 4px; font-family: var(--mono); font-size: 12px; font-weight: 600; white-space: nowrap;
     padding: 2px 8px; border: 1.5px solid var(--text); border-radius: 5px; background: white;
     box-shadow: inset 6px 0 0 #1d4ed8, inset -6px 0 0 #1d4ed8; padding-left: 12px; padding-right: 12px;
 }
@@ -630,3 +630,20 @@ details.tech[open] > summary { margin-bottom: 12px; }
 @keyframes blink { 0%, 80%, 100% { opacity: .25; } 40% { opacity: 1; } }
 .toasts { bottom: 84px; }
 @media (max-width: 600px) { .assistant { right: 12px; bottom: 12px; } .assistant-fab span { display: none; } .assistant-fab { padding: 0 14px; } }
+
+
+/* ---------- Fiche d'accès ---------------------------------------------------- */
+
+.cred-grid { display: flex; flex-direction: column; gap: 10px; }
+.cred { display: grid; grid-template-columns: 170px 1fr auto; align-items: center; gap: 12px; padding: 10px 14px; border: 1px dashed var(--border-strong); border-radius: 12px; background: var(--surface-2); }
+.cred-value { background: none; padding: 0; font-size: 15px; font-weight: 600; color: var(--text); word-break: break-all; }
+.cred-value.big { font-size: 20px; letter-spacing: .04em; }
+@media (max-width: 700px) { .cred { grid-template-columns: 1fr auto; } .cred .trip-label { grid-column: 1 / -1; } }
+@media print {
+    .sidebar, .user-bar, .topbar-actions, .assistant, .callout.warn { display: none !important; }
+    .app { display: block; }
+    .access-sheet { border: 2px solid var(--text); box-shadow: none; }
+}
+
+select.input[multiple] { height: auto; min-height: 150px; padding: 6px; }
+select.input[multiple] option { padding: 5px 8px; border-radius: 6px; }

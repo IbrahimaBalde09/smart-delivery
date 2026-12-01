@@ -86,7 +86,8 @@ class AccessTests(TestCase):
         self.assertEqual(self.client.get(reverse("accounts:user_list")).status_code, 200)
         response = self.client.post(reverse("accounts:user_create"), {
             "username": "nouveau", "first_name": "N", "last_name": "V", "email": "n@example.com",
-            "role": DRIVER, "vehicles": [self.other_vehicle.pk], "password1": STRONG, "password2": STRONG,
+            "role": DRIVER, "vehicles": [self.other_vehicle.pk], "password_mode": "manual",
+            "password1": STRONG, "password2": STRONG,
         })
         self.assertRedirects(response, reverse("accounts:user_list"))
         created = User.objects.get(username="nouveau")
@@ -97,7 +98,8 @@ class AccessTests(TestCase):
     def test_weak_password_rejected(self):
         self.client.force_login(self.admin)
         response = self.client.post(reverse("accounts:user_create"), {
-            "username": "faible", "role": PLANNER, "password1": "12345678", "password2": "12345678",
+            "username": "faible", "first_name": "F", "last_name": "A", "role": PLANNER,
+            "password_mode": "manual", "password1": "12345678", "password2": "12345678",
         })
         self.assertEqual(response.status_code, 200)
         self.assertFalse(User.objects.filter(username="faible").exists())
@@ -105,7 +107,7 @@ class AccessTests(TestCase):
     def test_admin_cannot_demote_self(self):
         self.client.force_login(self.admin)
         self.client.post(reverse("accounts:user_edit", args=[self.admin.pk]), {
-            "username": "alice", "role": PLANNER, "is_active": "on",
+            "username": "alice", "first_name": "Alice", "last_name": "A", "role": PLANNER, "is_active": "on",
         })
         self.assertEqual(role_of(User.objects.get(pk=self.admin.pk)), ADMIN)
 
@@ -145,3 +147,96 @@ class AccessTests(TestCase):
         response = self.client.post(reverse("logistics:vehicle_toggle", args=[self.vehicle.pk]),
                                     {"next": "https://evil.example.com/"})
         self.assertEqual(response["Location"], reverse("logistics:vehicle_list"))
+
+
+class CredentialsTests(TestCase):
+    """Création de chauffeurs et planificateurs par un administrateur, avec identifiants générés."""
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.admin = make_user("alice", ADMIN)
+        depot = Depot.objects.create(name="Hub", address="1 rue", city="Lyon", postal_code="69007")
+        cls.vehicle = Vehicle.objects.create(name="Fourgon", registration_number="AB-123-CD", capacity_kg=1000, depot=depot)
+
+    def setUp(self):
+        cache.clear()
+        self.client.force_login(self.admin)
+
+    def create_driver(self, first="Karim", last="Benali"):
+        return self.client.post(reverse("accounts:user_create"), {
+            "first_name": first, "last_name": last, "username": "", "email": "", "phone": "06 12 34 56 78",
+            "role": DRIVER, "vehicles": [self.vehicle.pk], "password_mode": "generate",
+        })
+
+    def credentials(self):
+        response = self.client.get(reverse("accounts:user_credentials"))
+        self.assertEqual(response.status_code, 200)
+        return response.context["c"]
+
+    def test_create_driver_with_generated_credentials(self):
+        response = self.create_driver()
+        self.assertRedirects(response, reverse("accounts:user_credentials"), fetch_redirect_response=False)
+        creds = self.credentials()
+        self.assertEqual(creds["username"], "karim.benali")
+        self.assertRegex(creds["password"], r"^[A-Za-z2-9]{4}-[A-Za-z2-9]{4}-[A-Za-z2-9]{4}$")
+        user = User.objects.get(username="karim.benali")
+        self.assertEqual(role_of(user), DRIVER)
+        self.assertTrue(user.check_password(creds["password"]))
+        self.assertTrue(user.profile.must_change_password)
+        self.assertEqual(user.profile.phone, "06 12 34 56 78")
+        self.vehicle.refresh_from_db()
+        self.assertEqual(self.vehicle.driver, user)
+        # La fiche ne s'affiche qu'une seule fois.
+        self.assertRedirects(self.client.get(reverse("accounts:user_credentials")), reverse("accounts:user_list"))
+
+    def test_username_is_unique(self):
+        self.create_driver()
+        self.client.get(reverse("accounts:user_credentials"))
+        self.create_driver()
+        self.assertEqual(self.credentials()["username"], "karim.benali2")
+
+    def test_create_planner_without_vehicle(self):
+        response = self.client.post(reverse("accounts:user_create"), {
+            "first_name": "Paul", "last_name": "Hébert", "role": PLANNER, "password_mode": "generate",
+        })
+        self.assertRedirects(response, reverse("accounts:user_credentials"), fetch_redirect_response=False)
+        self.assertEqual(self.credentials()["username"], "paul.hebert")
+
+    def test_first_login_forces_password_change_then_access(self):
+        self.create_driver()
+        creds = self.credentials()
+        self.client.logout()
+        response = self.client.post(reverse("accounts:login"),
+                                    {"username": creds["username"], "password": creds["password"]}, follow=True)
+        self.assertEqual(response.redirect_chain[-1][0], reverse("accounts:password_change"))
+        self.assertContains(response, "mot de passe provisoire")
+        self.assertEqual(self.client.get("/api/jobs/").status_code, 403)
+        new = "Mon-Nouveau-Secret-2026"
+        self.client.post(reverse("accounts:password_change"),
+                         {"old_password": creds["password"], "new_password1": new, "new_password2": new})
+        self.assertFalse(User.objects.get(username=creds["username"]).profile.must_change_password)
+        self.assertEqual(self.client.get(reverse("accounts:my_routes")).status_code, 200)
+
+    def test_admin_reset_password(self):
+        self.create_driver()
+        old = self.credentials()["password"]
+        user = User.objects.get(username="karim.benali")
+        user.profile.must_change_password = False
+        user.profile.save()
+        response = self.client.post(reverse("accounts:user_edit", args=[user.pk]), {
+            "first_name": "Karim", "last_name": "Benali", "username": "karim.benali", "role": DRIVER,
+            "vehicles": [self.vehicle.pk], "is_active": "on", "reset_password": "on",
+        })
+        self.assertRedirects(response, reverse("accounts:user_credentials"), fetch_redirect_response=False)
+        new = self.credentials()["password"]
+        user.refresh_from_db()
+        self.assertNotEqual(old, new)
+        self.assertTrue(user.check_password(new))
+        self.assertFalse(user.check_password(old))
+        self.assertTrue(user.profile.must_change_password)
+
+    def test_planner_cannot_create_accounts(self):
+        planner = make_user("paul", PLANNER)
+        self.client.force_login(planner)
+        self.assertEqual(self.client.get(reverse("accounts:user_create") + "?role=driver").status_code, 403)
+        self.assertEqual(self.client.get(reverse("accounts:user_credentials")).status_code, 403)

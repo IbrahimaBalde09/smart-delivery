@@ -98,6 +98,12 @@ Toutes les pages et l'API exigent une connexion.
 | **Chauffeur** | Uniquement « Mes tournées » et les feuilles de route des véhicules qui lui sont attribués |
 
 - **Attribuer les rôles** : les rôles correspondent à des groupes Django. Un superutilisateur (`createsuperuser`) est toujours administrateur. L'administrateur attribue rôles et véhicules depuis la page « Utilisateurs ».
+- **Ajouter un chauffeur ou un planificateur** (administrateur) : page **Utilisateurs**, boutons **Ajouter un chauffeur** et **Ajouter un planificateur**.
+  - L'identifiant est proposé à partir du prénom et du nom (`prenom.nom`, rendu unique).
+  - Le mot de passe est généré automatiquement (ex. `Kx7m-Pq2v-Zt9a`).
+  - Une **fiche d'accès** imprimable s'affiche **une seule fois**.
+  - La personne doit choisir son propre mot de passe à sa première connexion ; l'API lui est fermée tant qu'elle ne l'a pas fait.
+  - En cas d'oubli, cochez « Générer un nouveau mot de passe » sur la fiche de l'utilisateur.
 - **Mots de passe** : 10 caractères au minimum, ni courants, ni uniquement des chiffres.
 - **Blocage** : 15 minutes après 5 échecs de connexion.
 - **Session** : 12 heures.

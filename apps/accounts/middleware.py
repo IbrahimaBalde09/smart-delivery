@@ -1,5 +1,6 @@
 """Contrôle d'accès central : toute page exige une connexion et un rôle autorisé."""
 
+from django.contrib import messages
 from django.contrib.auth.views import redirect_to_login
 from django.shortcuts import redirect, render
 
@@ -16,6 +17,9 @@ class AccessControlMiddleware:
     """
 
     EXEMPT_PREFIXES = ("/static/", "/admin/", "/api/", "/favicon")
+    # Pages accessibles tant que le mot de passe provisoire n'a pas été changé.
+    FIRST_LOGIN_PAGES = {"accounts:password_change", "accounts:password_change_done", "accounts:logout",
+                         "accounts:login", "assistant:ask", "assistant:suggestions"}
 
     def __init__(self, get_response):
         self.get_response = get_response
@@ -32,9 +36,18 @@ class AccessControlMiddleware:
         role = request.role
 
         if can_access(role, page):
+            if request.user.is_authenticated and page not in self.FIRST_LOGIN_PAGES and self._must_change(request.user):
+                messages.info(request, "Bienvenue ! Pour votre sécurité, choisissez votre propre mot de passe avant de continuer.")
+                return redirect("accounts:password_change")
             return None
         if not request.user.is_authenticated:
             return redirect_to_login(request.get_full_path())
         if role == DRIVER and page == "dashboard":
             return redirect(home_for(role))
         return render(request, "403.html", {"role": role, "page": page}, status=403)
+
+    @staticmethod
+    def _must_change(user) -> bool:
+        from .models import Profile
+
+        return Profile.objects.filter(user=user, must_change_password=True).exists()

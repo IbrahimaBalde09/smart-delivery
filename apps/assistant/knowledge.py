@@ -224,14 +224,20 @@ Le badge rouge **GPS** signale une adresse sans position : elle ne pourra pas ê
 • **Planificateur** : commandes, optimisations, tournées, prévisions et IA.
 • **Chauffeur** : ses tournées et ses feuilles de route uniquement.""",
       "role droit acces administrateur planificateur chauffeur", (), ALL, ()),
-    E("users_admin", "Créer un utilisateur",
-      ["créer un utilisateur", "ajouter un chauffeur", "donner accès à quelqu'un", "attribuer un véhicule à un chauffeur", "désactiver un compte"],
-      """Menu **Utilisateurs** → **Nouvel utilisateur** : choisissez le rôle, et pour un chauffeur le(s) **véhicule(s)** dont il verra les tournées. Pour bloquer un accès, ouvrez le compte et décochez **Compte actif**.""",
+    E("users_admin", "Ajouter un chauffeur ou un planificateur",
+      ["créer un utilisateur", "ajouter un chauffeur", "ajouter un planificateur", "créer des identifiants",
+       "donner accès à quelqu'un", "nouveau chauffeur", "attribuer un véhicule à un chauffeur", "désactiver un compte"],
+      """Menu **Utilisateurs** → **Ajouter un chauffeur** (ou **Ajouter un planificateur**) :
+1. Saisissez le prénom et le nom : l'**identifiant** est proposé tout seul (ex. karim.benali).
+2. Pour un chauffeur, choisissez son **véhicule**.
+3. Laissez « **Générer un mot de passe automatiquement** » et cliquez **Créer le compte**.
+4. Une **fiche d'accès** s'affiche une seule fois : imprimez-la ou copiez-la pour la remettre à la personne.
+À sa première connexion, la personne choisira son propre mot de passe. Pour bloquer un accès : ouvrez le compte et décochez **Compte actif**.""",
       "creer utilisateur compte chauffeur acces desactiver", [("accounts:user_list", "Utilisateurs")], ADMIN,
       ("accounts:user_list",)),
     E("password", "Mot de passe",
       ["changer mon mot de passe", "mot de passe oublié", "réinitialiser le mot de passe", "je n'arrive pas à me connecter"],
-      """Pour **changer** votre mot de passe : lien **Mot de passe** dans le menu. En cas d'**oubli**, demandez à un administrateur : il peut en définir un nouveau depuis la page Utilisateurs. Après 5 essais ratés, la connexion est bloquée 15 minutes.""",
+      """Pour **changer** votre mot de passe : lien **Mot de passe** dans le menu. En cas d'**oubli**, demandez à un administrateur : il ouvre votre compte, coche **Générer un nouveau mot de passe** et vous remet la nouvelle fiche d'accès ; vous choisirez ensuite le vôtre. Après 5 essais ratés, la connexion est bloquée 15 minutes.""",
       "mot de passe oublie changer connexion bloque", [("accounts:password_change", "Changer mon mot de passe")], ALL, ()),
     E("logout", "Se déconnecter",
       ["comment me déconnecter", "se déconnecter", "quitter", "déconnexion"],
