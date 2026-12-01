@@ -78,6 +78,7 @@
     </aside>
 
     <section class="main">
+        {% include "partials/user_bar.html" %}
         <header class="topbar no-print">
             <div>
                 {% block crumbs %}{% endblock %}
@@ -108,5 +109,6 @@
 {{ map_tile_providers|json_script:"sd-tiles" }}
 <script src="{% static 'js/app.js' %}?v={{ asset_version }}"></script>
 {% block scripts %}{% endblock %}
+{% include "partials/assistant.html" %}
 </body>
 </html>

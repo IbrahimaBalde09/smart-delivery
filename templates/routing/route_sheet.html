@@ -65,6 +65,7 @@
 <body style="--route: {{ color }}">
 {% include "partials/icons.html" %}
 <div class="sheet">
+    {% include "partials/user_bar.html" %}
     <div class="toolbar no-print">
         <a class="btn btn-sm" href="{{ back_url }}">{% icon "arrow-left" "sm" %} {{ back_label }}</a>
         <div class="row wrap" style="gap:8px">
@@ -270,5 +271,6 @@
     window.addEventListener("beforeprint", () => { details.forEach((d) => (d.open = true)); map.invalidateSize(); map.fitBounds(all, { padding: [30, 30] }); });
 })();
 </script>
+{% include "partials/assistant.html" %}
 </body>
 </html>

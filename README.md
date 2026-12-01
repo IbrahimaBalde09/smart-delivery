@@ -56,6 +56,14 @@ Chaque alerte est expliquée par occultation : on remplace une variable par sa v
   - importance des variables par permutation ;
   - **recommandation de flotte** sur 7 jours.
 
+### Assistant de discussion
+Le bouton **« Une question ? »**, présent sur toutes les pages, ouvre un assistant pour tous les rôles.
+- **Base de connaissances intégrée** (`apps/assistant/knowledge.py`) : une quarantaine de fiches en langage simple, filtrées selon le rôle.
+- **Hors ligne** : le moteur tolère les fautes de frappe et les formulations libres (n-grammes TF-IDF). Il signale honnêtement une question qu'il ne comprend pas, ou ambiguë, au lieu de deviner.
+- **Données en direct** : « combien de commandes aujourd'hui ? », « mes tournées », « véhicules disponibles »…
+- **Suggestions** adaptées à la page ouverte ; la conversation est conservée d'une page à l'autre.
+- **Option** : si une question sort de la base, **Claude** (modèle `claude-opus-5-5`) peut y répondre. Activation : `ASSISTANT_LLM_ENABLED=true` plus des identifiants Anthropic. L'option est désactivée par défaut, limitée à 30 questions par heure et par utilisateur, et n'envoie jamais le nom, le téléphone ni l'adresse d'un client.
+
 ### Interface
 Tableau de bord (KPI, carte du jour, prévision), création guidée d'une optimisation avec contrôle de charge, carte interactive des tournées (tracés routiers, focus par tournée), **diagramme de Gantt** de la journée, analyse de risque, gestion des commandes (recherche, filtres, import CSV géocodé), de la flotte et des dépôts.
 

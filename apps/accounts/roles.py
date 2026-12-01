@@ -37,6 +37,8 @@ DRIVER_PAGES = {
     "accounts:password_change",
     "accounts:password_change_done",
     "routing:route_sheet",
+    "assistant:ask",
+    "assistant:suggestions",
 }
 ADMIN_ONLY_PAGES = {
     "accounts:user_list",

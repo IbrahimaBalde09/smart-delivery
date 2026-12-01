@@ -11,7 +11,7 @@ from .models import OptimizationJob
 def _asset_version() -> str:
     """Version des fichiers CSS/JS (date de modification) : force le navigateur à recharger après une mise à jour."""
     stamps = []
-    for name in ("css/styles.css", "js/app.js"):
+    for name in ("css/styles.css", "js/app.js", "js/assistant.js"):
         try:
             stamps.append(int(os.path.getmtime(settings.BASE_DIR / "static" / name)))
         except OSError:

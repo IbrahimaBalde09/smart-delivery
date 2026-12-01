@@ -38,6 +38,7 @@ INSTALLED_APPS = [
     "django.contrib.humanize",
     "rest_framework",
     "apps.accounts",
+    "apps.assistant",
     "apps.logistics",
     "apps.routing",
 ]
@@ -164,6 +165,13 @@ ROUTING = {
     "DEFAULT_TIME_LIMIT_S": int(os.getenv("ROUTING_TIME_LIMIT_S", "10")),
     "MONTE_CARLO_RUNS": int(os.getenv("ROUTING_MONTE_CARLO_RUNS", "400")),
 }
+
+# --- Assistant -------------------------------------------------------------------
+# L'assistant répond hors ligne depuis sa base de connaissances. Option : questions
+# libres par Claude (API Anthropic) quand la base ne suffit pas. Nécessite des
+# identifiants Anthropic (ANTHROPIC_API_KEY ou profil « ant auth login »).
+ASSISTANT_LLM_ENABLED = env_bool("ASSISTANT_LLM_ENABLED", False)
+ASSISTANT_LLM_MODEL = os.getenv("ASSISTANT_LLM_MODEL", "claude-opus-5-5")
 
 # --- IA ----------------------------------------------------------------------
 ML_MODELS_DIR = BASE_DIR / os.getenv("ML_MODELS_DIR", "var/models")

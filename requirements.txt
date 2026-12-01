@@ -6,6 +6,8 @@ pandas>=2.1
 scikit-learn>=1.4
 python-dotenv>=1.0
 whitenoise>=6.6
+# Optionnel : réponses libres de l'assistant par Claude (ASSISTANT_LLM_ENABLED=true)
+anthropic>=2.0
 # Optionnel : exécution distribuée des optimisations
 celery>=5.3
 redis>=5.0
