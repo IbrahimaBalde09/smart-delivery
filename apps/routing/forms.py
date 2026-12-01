@@ -17,7 +17,7 @@ class OptimizationLaunchForm(forms.ModelForm):
 
     class Meta:
         model = OptimizationJob
-        fields = ["depot", "delivery_date", "objective", "time_limit_seconds", "name"]
+        fields = ["depot", "delivery_date", "objective", "time_limit_seconds", "use_ai", "name"]
         widgets = {
             "delivery_date": forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d"),
             "objective": forms.RadioSelect,
@@ -31,7 +31,9 @@ class OptimizationLaunchForm(forms.ModelForm):
         self.fields["time_limit_seconds"].min_value = 2
         self.fields["time_limit_seconds"].max_value = 120
         for name, field in self.fields.items():
-            if name != "objective":
+            if name == "use_ai":
+                field.widget.attrs.setdefault("class", "checkbox")
+            elif name != "objective":
                 field.widget.attrs.setdefault("class", "input")
 
     def clean_time_limit_seconds(self):

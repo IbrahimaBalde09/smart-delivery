@@ -16,6 +16,8 @@ urlpatterns = [
     path("logistics/", include("apps.logistics.urls")),
     path("routing/", include("apps.routing.urls")),
     path("api/forecast/", api.forecast_api, name="api_forecast"),
+    path("api/ai/models/", api.ai_models_api, name="api_ai_models"),
+    path("api/ai/anticipation/", api.anticipation_api, name="api_anticipation"),
     path("api/", include(router.urls)),
     path("admin/", admin.site.urls),
 ]

@@ -1,0 +1,177 @@
+{% extends "base.html" %}
+{% load ui l10n %}
+
+{% block title %}Centre IA{% endblock %}
+{% block page_title %}Centre IA{% endblock %}
+{% block page_subtitle %}<p class="topbar-sub">Les modèles prédictifs, ce qu'ils prédisent et leur performance mesurée sur des données qu'ils n'ont jamais vues.</p>{% endblock %}
+{% block actions %}
+    <a class="btn" href="{% url 'routing:anticipation' %}">{% icon "calendar" %} Commandes probables</a>
+    <form class="inline" method="post" action="{% url 'routing:ai_retrain' %}">
+        {% csrf_token %}
+        <button class="btn btn-primary" type="submit" {% if training %}disabled{% endif %}>{% icon "refresh" %} {% if training %}Entraînement…{% else %}Réentraîner les modèles{% endif %}</button>
+    </form>
+{% endblock %}
+
+{% block content %}
+{% if training %}
+<div class="callout info"><div class="spinner" style="width:20px;height:20px;border-width:3px;margin:0"></div><div><strong>Entraînement en cours</strong>Les modèles apprennent sur tout l'historique de livraisons (≈ 1 minute). La page se met à jour automatiquement.</div></div>
+{% endif %}
+
+<section class="kpis">
+    <div class="kpi hero">
+        <div class="kpi-top">Données d'apprentissage <span class="kpi-icon">{% icon "layers" %}</span></div>
+        <div class="kpi-value">{{ history.deliveries|fr_number }}<small>livraisons</small></div>
+        <div class="kpi-foot">Retards {{ history.late_rate|pct:1 }} · échecs {{ history.failure_rate|pct:1 }}</div>
+    </div>
+    {% with r=records.late %}
+    <div class="kpi">
+        <div class="kpi-top">Détection des retards <span class="kpi-icon amber">{% icon "clock" %}</span></div>
+        <div class="kpi-value">{% if r %}{{ r.metrics.auc|fr_number:2 }}<small>AUC</small>{% else %}—{% endif %}</div>
+        <div class="kpi-foot">{% if r %}Les 10 % d'arrêts jugés les plus risqués concentrent {{ r.metrics.top10_capture|pct }} des retards{% else %}Non entraîné{% endif %}</div>
+    </div>
+    {% endwith %}
+    {% with r=records.failure %}
+    <div class="kpi">
+        <div class="kpi-top">Détection des échecs <span class="kpi-icon red">{% icon "alert" %}</span></div>
+        <div class="kpi-value">{% if r %}{{ r.metrics.auc|fr_number:2 }}<small>AUC</small>{% else %}—{% endif %}</div>
+        <div class="kpi-foot">{% if r %}Top 10 % : {{ r.metrics.top10_capture|pct }} des échecs (taux de base {{ r.metrics.base_rate|pct:1 }}){% else %}Non entraîné{% endif %}</div>
+    </div>
+    {% endwith %}
+    {% with r=records.service %}
+    <div class="kpi">
+        <div class="kpi-top">Temps de service <span class="kpi-icon teal">{% icon "gauge" %}</span></div>
+        <div class="kpi-value">{% if r %}{{ r.metrics.mae|fr_number:1 }}<small>min d'erreur</small>{% else %}—{% endif %}</div>
+        <div class="kpi-foot">{% if r %}vs {{ r.metrics.mae_baseline|fr_number:1 }} min avec le temps déclaré (−{{ r.metrics.improvement_pct|fr_number:0 }} %){% else %}Non entraîné{% endif %}</div>
+    </div>
+    {% endwith %}
+    {% with r=records.propensity %}
+    <div class="kpi">
+        <div class="kpi-top">Commandes probables <span class="kpi-icon">{% icon "calendar" %}</span></div>
+        <div class="kpi-value">{% if r %}{{ r.metrics.auc|fr_number:2 }}<small>AUC</small>{% else %}—{% endif %}</div>
+        <div class="kpi-foot">{% if r %}Total journalier : {{ r.metrics.daily_mae|fr_number:1 }} cmd d'erreur vs {{ r.metrics.daily_mae_naive|fr_number:1 }} (réf. J-7){% else %}Non entraîné{% endif %}</div>
+    </div>
+    {% endwith %}
+</section>
+
+<div class="section-title"><h2>Modèles</h2></div>
+<section class="grid grid-2">
+{% for card in cards %}
+    {% with r=card.record %}
+    <div class="card">
+        <div class="card-head">
+            <div>
+                <h2>{% if r %}{{ r.title }}{% else %}{{ card.name }}{% endif %}</h2>
+                <p>{% if r %}v{{ r.version }} · entraîné le {{ r.trained_at|date:"d/m/Y H:i" }} · {{ r.train_size|fr_number }} exemples d'apprentissage, {{ r.test_size|fr_number }} de test{% else %}Pas encore entraîné{% endif %}</p>
+            </div>
+            {% if r %}<span class="badge badge-green">Actif</span>{% else %}<span class="badge badge-amber">À entraîner</span>{% endif %}
+        </div>
+        <div class="card-body stack" style="gap:14px">
+            <div style="font-size:13px">
+                <p><strong>Ce qu'il prédit.</strong> {{ card.what }}</p>
+                <p class="muted" style="margin-top:4px"><strong style="color:var(--text-2)">À quoi ça sert.</strong> {{ card.use }}</p>
+            </div>
+            {% if r %}
+            <div class="grid grid-3" style="gap:10px">
+                {% if r.metrics.auc %}
+                    <div style="padding:8px 10px;background:var(--surface-2);border-radius:10px"><span class="muted" style="font-size:11.5px">AUC</span><strong style="display:block;font-size:18px">{{ r.metrics.auc|fr_number:3 }}</strong></div>
+                    <div style="padding:8px 10px;background:var(--surface-2);border-radius:10px"><span class="muted" style="font-size:11.5px">Précision moy.</span><strong style="display:block;font-size:18px">{{ r.metrics.average_precision|fr_number:2 }}</strong></div>
+                    <div style="padding:8px 10px;background:var(--surface-2);border-radius:10px"><span class="muted" style="font-size:11.5px">Brier</span><strong style="display:block;font-size:18px">{{ r.metrics.brier|fr_number:3 }}</strong></div>
+                {% else %}
+                    <div style="padding:8px 10px;background:var(--surface-2);border-radius:10px"><span class="muted" style="font-size:11.5px">Erreur (MAE)</span><strong style="display:block;font-size:18px">{{ r.metrics.mae|fr_number:1 }} min</strong></div>
+                    <div style="padding:8px 10px;background:var(--surface-2);border-radius:10px"><span class="muted" style="font-size:11.5px">Référence</span><strong style="display:block;font-size:18px">{{ r.metrics.mae_baseline|fr_number:1 }} min</strong></div>
+                    <div style="padding:8px 10px;background:var(--surface-2);border-radius:10px"><span class="muted" style="font-size:11.5px">Gain</span><strong style="display:block;font-size:18px;color:var(--green)">−{{ r.metrics.improvement_pct|fr_number:0 }} %</strong></div>
+                {% endif %}
+            </div>
+            {% if r.metrics.calibration %}
+                <div><div class="muted" style="font-size:12px;margin-bottom:6px">Calibration : probabilité prédite vs fréquence observée (par décile)</div><div class="chart-box sm" style="height:180px"><canvas data-calibration="{{ card.name }}"></canvas></div></div>
+            {% endif %}
+            {% if r.metrics.daily %}
+                <div><div class="muted" style="font-size:12px;margin-bottom:6px">Commandes par jour sur la période de test : somme des probabilités vs réel</div><div class="chart-box sm" style="height:180px"><canvas data-daily="{{ card.name }}"></canvas></div></div>
+            {% endif %}
+            <div>
+                <div class="muted" style="font-size:12px;margin-bottom:8px">Variables les plus utiles (importance par permutation)</div>
+                {% localize off %}
+                {% for imp in r.details.importances|slice:":5" %}
+                <div style="margin-bottom:7px">
+                    <div class="row-between" style="font-size:12.5px;margin-bottom:3px"><span>{{ imp.feature }}</span><span class="num muted">{{ imp.importance }} %</span></div>
+                    <div class="bar"><span style="width:{{ imp.importance }}%"></span></div>
+                </div>
+                {% endfor %}
+                {% endlocalize %}
+            </div>
+            {% endif %}
+        </div>
+    </div>
+    {% endwith %}
+{% endfor %}
+    <div class="card">
+        <div class="card-head"><div><h2>Prévision de la demande par dépôt</h2><p>Séries temporelles · 14 jours</p></div><span class="badge badge-green">Actif</span></div>
+        <div class="card-body stack" style="gap:12px;font-size:13px">
+            <p><strong>Ce qu'il prédit.</strong> Le nombre de commandes par jour et par dépôt, avec un intervalle à 80 %.</p>
+            <p class="muted"><strong style="color:var(--text-2)">À quoi ça sert.</strong> Dimensionner la flotte et les équipes à l'avance.</p>
+            {% if demand.ready %}<p>Évaluation (tous dépôts) : erreur moyenne <strong>{{ demand.backtest.mae|fr_number:1 }}</strong> commandes/jour, MAPE <strong>{{ demand.backtest.mape|fr_number:1 }} %</strong>.</p>{% endif %}
+            <a class="btn btn-sm" style="align-self:flex-start" href="{% url 'routing:demand_prediction' %}">Voir les prévisions {% icon "arrow-right" "sm" %}</a>
+        </div>
+    </div>
+    <div class="card">
+        <div class="card-head"><div><h2>ETA probabilistes</h2><p>Simulation Monte-Carlo · modèle physique</p></div><span class="badge badge-green">Actif</span></div>
+        <div class="card-body stack" style="gap:12px;font-size:13px">
+            <p><strong>Ce qu'il prédit.</strong> L'heure d'arrivée au 90ᵉ percentile et la probabilité de respecter chaque créneau, en rejouant la tournée des centaines de fois avec du trafic aléatoire.</p>
+            <p class="muted"><strong style="color:var(--text-2)">Complémentaire du modèle de retard.</strong> L'un raisonne sur la physique du trajet, l'autre sur l'historique réel. Les deux sont affichés pour chaque arrêt.</p>
+        </div>
+    </div>
+</section>
+
+<div class="callout info">
+    {% icon "info" %}
+    <div><strong>Comment lire ces chiffres</strong>
+        Tous les scores sont calculés sur les <strong>28 derniers jours</strong>, que les modèles n'ont pas vus pendant l'apprentissage.
+        L'<em>AUC</em> mesure la capacité à classer les cas à risque avant les autres (0,5 = hasard, 1 = parfait).
+        Le score de <em>Brier</em> mesure la justesse des probabilités (plus bas = mieux).
+        En démonstration, l'historique est simulé ; avec des données réelles, le réentraînement régulier adapte les modèles à votre activité.
+    </div>
+</div>
+
+{{ charts|json_script:"charts-data" }}
+{% endblock %}
+
+{% block scripts %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<script>
+(function () {
+    SD.setupCharts();
+    const charts = SD.data("charts-data");
+    document.querySelectorAll("[data-calibration]").forEach((canvas) => {
+        const c = charts[canvas.dataset.calibration].calibration;
+        const max = Math.min(1, Math.max(...c.predicted, ...c.observed) * 1.1);
+        new Chart(canvas, {
+            type: "scatter",
+            data: { datasets: [
+                { label: "Idéal", type: "line", data: [{ x: 0, y: 0 }, { x: max, y: max }], borderColor: "#cbd5e1", borderDash: [4, 4], pointRadius: 0, borderWidth: 1.5 },
+                { label: "Modèle", data: c.predicted.map((p, i) => ({ x: p, y: c.observed[i] })), backgroundColor: SD.colors.brand, pointRadius: 4.5 },
+            ] },
+            options: {
+                plugins: { legend: { display: false }, tooltip: { callbacks: { label: (ctx) => ` prédit ${(ctx.parsed.x * 100).toFixed(1)} % · observé ${(ctx.parsed.y * 100).toFixed(1)} %` } } },
+                scales: {
+                    x: { min: 0, max, title: { display: true, text: "Probabilité prédite" }, ticks: { callback: (v) => Math.round(v * 100) + " %" } },
+                    y: { min: 0, max, title: { display: true, text: "Observé" }, ticks: { callback: (v) => Math.round(v * 100) + " %" } },
+                },
+            },
+        });
+    });
+    document.querySelectorAll("[data-daily]").forEach((canvas) => {
+        const d = charts[canvas.dataset.daily].daily;
+        new Chart(canvas, {
+            type: "line",
+            data: { labels: d.days.map(SD.shortDate), datasets: [
+                { label: "Réel", data: d.actual, borderColor: SD.colors.text, backgroundColor: SD.colors.text, borderWidth: 1.5, pointRadius: 2 },
+                { label: "IA (Σ probabilités)", data: d.predicted, borderColor: SD.colors.brand, backgroundColor: SD.colors.brand, borderWidth: 2, pointRadius: 0 },
+                { label: "Référence J-7", data: d.naive, borderColor: "#f59e0b", backgroundColor: "#f59e0b", borderDash: [4, 4], borderWidth: 1.3, pointRadius: 0 },
+            ] },
+            options: { interaction: { mode: "index", intersect: false }, scales: { x: { grid: { display: false }, ticks: { maxTicksLimit: 7 } }, y: { beginAtZero: true } } },
+        });
+    });
+    {% if training %}setTimeout(() => window.location.reload(), 5000);{% endif %}
+})();
+</script>
+{% endblock %}

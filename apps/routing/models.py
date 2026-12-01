@@ -20,6 +20,10 @@ class OptimizationJob(models.Model):
     depot = models.ForeignKey(Depot, on_delete=models.CASCADE, related_name="optimization_jobs", verbose_name="dépôt")
     objective = models.CharField("objectif", max_length=20, choices=Objective.choices, default=Objective.COST)
     time_limit_seconds = models.PositiveIntegerField("temps de calcul max (s)", default=10)
+    use_ai = models.BooleanField(
+        "utiliser l'IA", default=True,
+        help_text="Temps de service prédits par l'IA et prédiction des retards et échecs.",
+    )
     status = models.CharField(max_length=20, choices=Status.choices, default=Status.PENDING)
     progress_message = models.CharField(max_length=200, blank=True)
 
@@ -33,6 +37,8 @@ class OptimizationJob(models.Model):
     baseline_cost_eur = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
     baseline_vehicles = models.PositiveIntegerField(null=True, blank=True)
     on_time_rate = models.FloatField(null=True, blank=True)
+    expected_late = models.FloatField(null=True, blank=True)
+    expected_failures = models.FloatField(null=True, blank=True)
     matrix_source = models.CharField(max_length=20, blank=True)
     unassigned = models.JSONField(default=list, blank=True)
     solver_stats = models.JSONField(default=dict, blank=True)
@@ -113,6 +119,11 @@ class RouteStop(models.Model):
     load_after_kg = models.DecimalField(max_digits=10, decimal_places=2, default=0)
     on_time_probability = models.FloatField(null=True, blank=True)
     arrival_p90 = models.TimeField(null=True, blank=True)
+    ml_late_probability = models.FloatField(null=True, blank=True)
+    ml_expected_delay = models.FloatField(null=True, blank=True)
+    ml_failure_probability = models.FloatField(null=True, blank=True)
+    ml_service_minutes = models.FloatField(null=True, blank=True)
+    ml_reasons = models.JSONField(default=list, blank=True)
 
     class Meta:
         ordering = ["stop_number"]
@@ -131,3 +142,22 @@ class RouteStop(models.Model):
         if p >= 0.7:
             return "medium"
         return "high"
+
+
+class MLModel(models.Model):
+    """Registre des modèles d'IA entraînés (métriques, date, taille d'échantillon)."""
+
+    name = models.CharField(max_length=40, unique=True)
+    title = models.CharField(max_length=120)
+    version = models.PositiveIntegerField(default=1)
+    trained_at = models.DateTimeField()
+    train_size = models.PositiveIntegerField(default=0)
+    test_size = models.PositiveIntegerField(default=0)
+    metrics = models.JSONField(default=dict)
+    details = models.JSONField(default=dict)
+
+    class Meta:
+        ordering = ["name"]
+
+    def __str__(self) -> str:
+        return f"{self.title} v{self.version}"

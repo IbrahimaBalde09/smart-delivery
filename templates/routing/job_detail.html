@@ -86,7 +86,42 @@
         <div class="kpi-value">{{ job.total_co2_kg|fr_number:1 }}<small>kg</small></div>
         <div class="kpi-foot">≈ {{ saved_co2|fr_number:1 }} kg évités · durée cumulée {{ job.total_duration_minutes|duration }}</div>
     </div>
+    {% if job.expected_failures is not None %}
+    <div class="kpi">
+        <div class="kpi-top">Prédictions IA <span class="kpi-icon red">{% icon "sparkles" %}</span></div>
+        <div class="kpi-value">{{ job.expected_failures|fr_number:1 }}<small>échecs attendus</small></div>
+        <div class="kpi-foot">{{ job.expected_late|fr_number:1 }} retard(s) attendu(s) · {{ ai_alerts|length }} arrêt(s) à surveiller</div>
+    </div>
+    {% endif %}
 </section>
+
+{% if ai_alerts %}
+<section class="card">
+    <div class="card-head">
+        <div><h2>Alertes de l'IA</h2><p>Arrêts dont le risque d'échec ou de retard est nettement supérieur à la normale, avec les raisons identifiées par le modèle</p></div>
+        <a class="btn btn-sm" href="{% url 'routing:optimization_job_risk' job.pk %}">Analyse complète {% icon "arrow-right" "sm" %}</a>
+    </div>
+    <div class="card-body flush table-wrap" style="margin-top:12px">
+        <table class="table table-compact">
+            <thead><tr><th>Arrêt</th><th>Client</th><th>Risque</th><th>Pourquoi</th><th>Action conseillée</th></tr></thead>
+            <tbody>
+            {% for stop in ai_alerts|slice:":8" %}
+            <tr>
+                <td class="nowrap"><span class="stop-marker" style="background:{{ stop.route_color }};width:22px;height:22px;font-size:10.5px;display:inline-grid">{{ stop.stop_number }}</span> <span class="mono">{{ stop.order.reference }}</span></td>
+                <td><div class="strong">{{ stop.order.customer_name }}</div><div class="muted" style="font-size:12px">arrivée {{ stop.estimated_arrival_time|time:"H:i" }} · {{ stop.order.time_window_label }}</div></td>
+                <td class="nowrap">
+                    {% if stop.ml_failure_probability >= 0.10 %}<span class="badge badge-red plain">Échec {{ stop.ml_failure_probability|pct }}</span>{% endif %}
+                    {% if stop.ml_late_probability >= 0.08 %}<span class="badge badge-amber plain">Retard {{ stop.ml_late_probability|pct }}</span>{% endif %}
+                </td>
+                <td style="font-size:12.5px">{% for r in stop.ml_reasons %}<div>· {{ r.text }} <span class="faint">(+{{ r.impact }} pts)</span></div>{% endfor %}</td>
+                <td class="muted" style="font-size:12.5px">{% if stop.ml_failure_probability >= 0.25 %}Appeler le client la veille pour confirmer sa présence{% elif stop.ml_failure_probability >= 0.10 %}Envoyer un SMS de confirmation{% else %}Prévenir le client d'un possible décalage{% endif %}</td>
+            </tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</section>
+{% endif %}
 
 {% if job.unassigned %}
 <div class="callout warn">
@@ -179,9 +214,9 @@
     </div>
     <div class="card-body flush table-wrap" style="margin-top:12px">
         <table class="table table-compact">
-            <thead><tr><th>#</th><th>Commande</th><th>Client · adresse</th><th>Créneau</th><th class="right">Arrivée</th><th class="right">Attente</th><th class="right">Poids</th><th class="right">Trajet</th><th>À l'heure</th></tr></thead>
+            <thead><tr><th>#</th><th>Commande</th><th>Client · adresse</th><th>Créneau</th><th class="right">Arrivée</th><th class="right">Attente</th><th class="right">Poids</th><th class="right">Trajet</th><th>À l'heure</th><th title="Prédictions du modèle appris sur l'historique">Risque IA</th></tr></thead>
             <tbody>
-            <tr class="muted"><td>—</td><td colspan="3">Départ {{ job.depot.name }}</td><td class="right num">{{ route.start_time|time:"H:i" }}</td><td></td><td></td><td></td><td></td></tr>
+            <tr class="muted"><td>—</td><td colspan="3">Départ {{ job.depot.name }}</td><td class="right num">{{ route.start_time|time:"H:i" }}</td><td></td><td></td><td></td><td></td><td></td></tr>
             {% for stop in route.stops.all %}
                 <tr>
                     <td><span class="stop-marker" style="background:{{ route.color }};width:22px;height:22px;font-size:10.5px">{{ stop.stop_number }}</span></td>
@@ -193,9 +228,16 @@
                     <td class="right num">{{ stop.order.demand_kg|fr_number }} kg</td>
                     <td class="right num">{{ stop.distance_from_previous_km|fr_number:1 }} km</td>
                     <td><span class="prob"><span class="bar {{ stop.on_time_probability|risk_class }}"><span style="width:{{ stop.on_time_probability|pct_int }}%"></span></span>{{ stop.on_time_probability|pct }}</span></td>
+                    <td class="nowrap" style="font-size:12px">
+                        {% if stop.ml_failure_probability is not None %}
+                            <span class="{% if stop.ml_failure_probability >= 0.10 %}badge badge-red plain{% else %}muted{% endif %}" title="Probabilité d'échec de livraison">É {{ stop.ml_failure_probability|pct }}</span>
+                            <span class="{% if stop.ml_late_probability >= 0.08 %}badge badge-amber plain{% else %}muted{% endif %}" title="Probabilité de retard · retard attendu {{ stop.ml_expected_delay|floatformat:0 }} min">R {{ stop.ml_late_probability|pct }}</span>
+                            {% if stop.ml_service_minutes %}<div class="faint" title="Temps de service prédit / déclaré">service {{ stop.ml_service_minutes|floatformat:0 }}/{{ stop.order.service_time_minutes }} min</div>{% endif %}
+                        {% else %}<span class="faint">—</span>{% endif %}
+                    </td>
                 </tr>
             {% endfor %}
-            <tr class="muted"><td>—</td><td colspan="3">Retour au dépôt</td><td class="right num">{{ route.end_time|time:"H:i" }}</td><td></td><td></td><td></td><td></td></tr>
+            <tr class="muted"><td>—</td><td colspan="3">Retour au dépôt</td><td class="right num">{{ route.end_time|time:"H:i" }}</td><td></td><td></td><td></td><td></td><td></td></tr>
             </tbody>
         </table>
     </div>
@@ -213,6 +255,7 @@
                 <dt>Temps de calcul</dt><dd>{{ job.solver_stats.wall_time_s }} s solveur · {{ job.runtime_seconds }} s au total</dd>
                 <dt>Distances</dt><dd>{% if job.matrix_source == "osrm" %}Réseau routier réel (OSRM / OpenStreetMap){% else %}Estimation vol d'oiseau × facteur de détour{% endif %}</dd>
                 <dt>Contraintes</dt><dd>Poids, volume, arrêts max, créneaux clients, horaires chauffeurs et dépôt</dd>
+                <dt>IA</dt><dd>{% if job.solver_stats.ai_service_times %}Temps de service prédits par l'IA · risques de retard et d'échec par arrêt{% elif job.use_ai %}Modèles non entraînés : temps déclarés utilisés{% else %}Désactivée pour cette optimisation{% endif %}</dd>
             </dl>
         </div>
     </div>

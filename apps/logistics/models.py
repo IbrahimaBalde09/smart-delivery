@@ -63,6 +63,29 @@ class Vehicle(models.Model):
             raise ValidationError({"shift_end": "La fin de service doit suivre le début."})
 
 
+class Customer(models.Model):
+    """Client récurrent : sert à apprendre ses habitudes (commandes, absences, retards)."""
+
+    code = models.CharField("code", max_length=30, unique=True)
+    name = models.CharField("nom", max_length=150)
+    segment = models.CharField("activité", max_length=60, blank=True)
+    phone = models.CharField("téléphone", max_length=30, blank=True)
+    address = models.CharField("adresse", max_length=255)
+    postal_code = models.CharField("code postal", max_length=20)
+    city = models.CharField("ville", max_length=120)
+    latitude = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
+    longitude = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
+    depot = models.ForeignKey(Depot, on_delete=models.CASCADE, related_name="customers", verbose_name="dépôt")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["name"]
+        verbose_name = "client"
+
+    def __str__(self) -> str:
+        return self.name
+
+
 class Order(models.Model):
     class Status(models.TextChoices):
         PENDING = "pending", "À planifier"
@@ -94,6 +117,9 @@ class Order(models.Model):
     status = models.CharField("statut", max_length=20, choices=Status.choices, default=Status.PENDING, db_index=True)
     notes = models.TextField("notes", blank=True)
     depot = models.ForeignKey(Depot, on_delete=models.CASCADE, related_name="orders", verbose_name="dépôt")
+    customer = models.ForeignKey(
+        Customer, on_delete=models.SET_NULL, null=True, blank=True, related_name="orders", verbose_name="client"
+    )
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -119,3 +145,45 @@ class Order(models.Model):
         start = self.time_window_start.strftime("%H:%M") if self.time_window_start else "—"
         end = self.time_window_end.strftime("%H:%M") if self.time_window_end else "—"
         return f"{start} – {end}"
+
+
+class DeliveryOutcome(models.Model):
+    """Ce qui s'est réellement passé lors d'une livraison (données d'apprentissage de l'IA)."""
+
+    class FailureReason(models.TextChoices):
+        NONE = "", "—"
+        ABSENT = "absent", "Client absent"
+        CLOSED = "closed", "Établissement fermé"
+        REFUSED = "refused", "Livraison refusée"
+        ACCESS = "access", "Accès impossible"
+
+    order = models.OneToOneField(Order, on_delete=models.CASCADE, related_name="outcome")
+    planned_arrival = models.TimeField("arrivée prévue")
+    actual_arrival = models.TimeField("arrivée réelle")
+    delay_minutes = models.IntegerField("retard (min)")
+    is_late = models.BooleanField("en retard", default=False)
+    failed = models.BooleanField("échec", default=False)
+    failure_reason = models.CharField(max_length=20, choices=FailureReason.choices, blank=True)
+    actual_service_minutes = models.FloatField("temps sur place réel (min)")
+    stop_rank = models.PositiveIntegerField("rang dans la tournée")
+    route_stops = models.PositiveIntegerField("arrêts de la tournée")
+    leg_km = models.FloatField("distance depuis l'arrêt précédent (km)")
+    vehicle_kind = models.CharField(max_length=10, choices=Vehicle.Kind.choices)
+    rain_mm = models.FloatField("pluie (mm)", default=0)
+    recorded_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = "résultat de livraison"
+
+
+class DailyWeather(models.Model):
+    """Pluie journalière par dépôt (historique ou prévision Open-Meteo)."""
+
+    depot = models.ForeignKey(Depot, on_delete=models.CASCADE, related_name="weather")
+    date = models.DateField()
+    rain_mm = models.FloatField(default=0)
+    source = models.CharField(max_length=20, default="simulation")
+
+    class Meta:
+        unique_together = ("depot", "date")
+        ordering = ["date"]

@@ -150,6 +150,11 @@ ROUTING = {
     "MONTE_CARLO_RUNS": int(os.getenv("ROUTING_MONTE_CARLO_RUNS", "400")),
 }
 
+# --- IA ----------------------------------------------------------------------
+ML_MODELS_DIR = BASE_DIR / os.getenv("ML_MODELS_DIR", "var/models")
+# Prévisions de pluie Open-Meteo (gratuit, sans clé) pour les jours à venir.
+WEATHER_ENABLED = env_bool("WEATHER_ENABLED", True)
+
 # Fond de carte Leaflet. Les tuiles OpenStreetMap conviennent pour une démo ;
 # en production, utilisez un fournisseur (MapTiler, Stadia, IGN…) via ces variables.
 MAP_TILE_URL = os.getenv("MAP_TILE_URL", "https://tile.openstreetmap.org/{z}/{x}/{y}.png")

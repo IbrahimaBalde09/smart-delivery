@@ -14,6 +14,7 @@ from django.utils import timezone
 from apps.logistics.models import Order, Vehicle
 
 from . import solver
+from .ai import integration
 from .ai.risk import LegInput, simulate_route
 from .geo import route_geometry, travel_matrix
 from .models import OptimizationJob, Route, RouteStop
@@ -53,8 +54,9 @@ def eligible_orders(job: OptimizationJob):
     )
 
 
-def build_problem(job: OptimizationJob, orders, vehicles, matrix) -> solver.Problem:
+def build_problem(job: OptimizationJob, orders, vehicles, matrix, service_minutes=None) -> solver.Problem:
     depot = job.depot
+    service_minutes = service_minutes or {}
     return solver.Problem(
         depot_lat=float(depot.latitude),
         depot_lon=float(depot.longitude),
@@ -65,7 +67,7 @@ def build_problem(job: OptimizationJob, orders, vehicles, matrix) -> solver.Prob
                 lon=float(order.longitude),
                 demand_kg=float(order.demand_kg),
                 volume_m3=float(order.volume_m3),
-                service_s=int(order.service_time_minutes) * 60,
+                service_s=int(round(service_minutes.get(order.pk, order.service_time_minutes) * 60)),
                 tw_start_s=to_seconds(order.time_window_start),
                 tw_end_s=to_seconds(order.time_window_end),
                 priority=int(order.priority),
@@ -138,8 +140,13 @@ def run_optimization_job(job: OptimizationJob) -> OptimizationJob:
         ]
         matrix = travel_matrix(locations)
 
+        service_minutes = {}
+        if job.use_ai:
+            _progress(job, "IA : prédiction des temps de service")
+            service_minutes = integration.predicted_service_minutes(job, orders, vehicles)
+
         _progress(job, f"Optimisation OR-Tools ({len(orders)} commandes, {len(vehicles)} véhicules)")
-        problem = build_problem(job, orders, vehicles, matrix)
+        problem = build_problem(job, orders, vehicles, matrix, service_minutes)
         solution = solver.solve(problem)
         if solution.stats.get("status") == "no_solution" or not solution.routes:
             raise OptimizationError("Aucune tournée réalisable avec les contraintes actuelles.")
@@ -159,7 +166,7 @@ def run_optimization_job(job: OptimizationJob) -> OptimizationJob:
                 legs.append(
                     LegInput(
                         travel_s=stop.travel_s,
-                        service_s=int(order.service_time_minutes) * 60,
+                        service_s=int(round(service_minutes.get(order.pk, order.service_time_minutes) * 60)),
                         tw_start_s=to_seconds(order.time_window_start),
                         tw_end_s=to_seconds(order.time_window_end) or problem.depot_close_s,
                     )
@@ -174,6 +181,11 @@ def run_optimization_job(job: OptimizationJob) -> OptimizationJob:
                 for s in planned.stops
             ] + [locations[0]]
             geometries.append(route_geometry(waypoints))
+
+        ml = {}
+        if job.use_ai:
+            _progress(job, "IA : prédiction des retards et des échecs")
+            ml = integration.stop_predictions(job, solution, orders_by_id, vehicles_by_id)
 
         _progress(job, "Enregistrement des tournées")
         co2_total = 0.0
@@ -212,6 +224,7 @@ def run_optimization_job(job: OptimizationJob) -> OptimizationJob:
                             load_after_kg=Decimal(str(stop.load_after_kg)),
                             on_time_probability=round(risk.on_time_probability[i - 1], 4),
                             arrival_p90=to_time(risk.arrival_p90_s[i - 1]),
+                            **ml.get((planned.vehicle_id, stop.stop_id), {}),
                         )
                         for i, stop in enumerate(planned.stops, start=1)
                     ]
@@ -243,9 +256,11 @@ def run_optimization_job(job: OptimizationJob) -> OptimizationJob:
             job.baseline_cost_eur = Decimal(str(baseline.cost_eur))
             job.baseline_vehicles = len(baseline.routes)
             job.on_time_rate = round(weighted_on_time / served_stops, 4) if served_stops else None
+            job.expected_late = round(sum(v["ml_late_probability"] for v in ml.values()), 2) if ml else None
+            job.expected_failures = round(sum(v["ml_failure_probability"] for v in ml.values()), 2) if ml else None
             job.matrix_source = matrix.source
             job.unassigned = unassigned
-            job.solver_stats = solution.stats
+            job.solver_stats = {**solution.stats, "ai_service_times": bool(service_minutes)}
             job.status = OptimizationJob.Status.SUCCESS
             job.progress_message = ""
             job.finished_at = timezone.now()

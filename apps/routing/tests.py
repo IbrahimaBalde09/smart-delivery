@@ -1,5 +1,6 @@
 import math
 import random
+import tempfile
 from datetime import date, time, timedelta
 from decimal import Decimal
 
@@ -147,7 +148,10 @@ class RiskTests(TestCase):
         self.assertGreaterEqual(tight.return_p90_s, tight.return_p50_s)
 
 
-@override_settings(ROUTING=ROUTING_TEST, ROUTING_RUN_SYNC=True)
+EMPTY_MODELS_DIR = tempfile.mkdtemp(prefix="sd-models-empty-")
+
+
+@override_settings(ROUTING=ROUTING_TEST, ROUTING_RUN_SYNC=True, ML_MODELS_DIR=EMPTY_MODELS_DIR, WEATHER_ENABLED=False)
 class EndToEndTests(TestCase):
     @classmethod
     def setUpTestData(cls):
@@ -268,3 +272,73 @@ class ForecastTests(TestCase):
     def test_not_ready_without_history(self):
         Order.objects.all().delete()
         self.assertFalse(forecast(None)["ready"])
+
+
+AI_MODELS_DIR = tempfile.mkdtemp(prefix="sd-models-")
+
+
+@override_settings(ROUTING=ROUTING_TEST, ROUTING_RUN_SYNC=True, ML_MODELS_DIR=AI_MODELS_DIR, WEATHER_ENABLED=False)
+class AITests(TestCase):
+    """Entraîne les modèles sur un petit historique simulé puis vérifie leur usage de bout en bout."""
+
+    @classmethod
+    def setUpTestData(cls):
+        from apps.logistics.simulation import DemoSimulator
+
+        from .ai.training import train_all
+
+        DemoSimulator(seed=11, history_days=160, scale=0.2).run(log=lambda *_: None)
+        cls.training = train_all()
+
+    def test_models_are_trained_and_beat_baselines(self):
+        from .models import MLModel
+
+        models = {m.name: m for m in MLModel.objects.all()}
+        self.assertEqual(set(models), {"late", "delay", "failure", "service", "propensity"})
+        self.assertGreater(models["late"].metrics["auc"], 0.7)
+        # Échantillon réduit (peu d'échecs) : on vérifie seulement « mieux que le hasard ».
+        self.assertGreater(models["failure"].metrics["auc"], 0.5)
+        self.assertGreater(models["propensity"].metrics["auc"], 0.75)
+        self.assertLess(models["service"].metrics["mae"], models["service"].metrics["mae_baseline"])
+        self.assertLess(models["delay"].metrics["mae"], models["delay"].metrics["mae_baseline"])
+
+    def test_no_customer_history_leak(self):
+        from .ai.stop_models import history_frame
+
+        df = history_frame()
+        first = df.sort_values("date").groupby("customer_id").head(1)
+        self.assertTrue((first["cust_n"] == 0).all(), "la 1re livraison d'un client ne doit pas connaître son historique")
+
+    def test_optimization_uses_ai_predictions(self):
+        depot = Depot.objects.get(name__contains="Lyon")
+        job = OptimizationJob.objects.create(name="ia", delivery_date=date.today(), depot=depot, time_limit_seconds=2)
+        from .services import run_optimization_job
+
+        run_optimization_job(job)
+        self.assertEqual(job.status, OptimizationJob.Status.SUCCESS, job.error_message)
+        self.assertTrue(job.solver_stats["ai_service_times"])
+        self.assertIsNotNone(job.expected_failures)
+        stops = list(job.routes.first().stops.all())
+        for stop in stops:
+            self.assertTrue(0 <= stop.ml_failure_probability <= 1)
+            self.assertTrue(0 <= stop.ml_late_probability <= 1)
+            self.assertGreater(stop.ml_service_minutes, 0)
+            self.assertIsInstance(stop.ml_reasons, list)
+        response = self.client.get(reverse("routing:optimization_job_detail", args=[job.pk]))
+        self.assertContains(response, "Risque IA")
+        self.assertEqual(self.client.get(reverse("routing:optimization_job_risk", args=[job.pk])).status_code, 200)
+
+    def test_anticipation_and_pages(self):
+        from .ai.anticipation import anticipation
+
+        depot = Depot.objects.get(name__contains="Paris")
+        result = anticipation(depot, date.today() + timedelta(days=3))
+        self.assertGreaterEqual(result["expected_total"], result["booked"])
+        self.assertGreater(result["expected_extra"], 0)
+        for row in result["customers"]:
+            self.assertTrue(0.15 <= row["probability"] <= 1)
+        for url in (reverse("routing:ai_center"), reverse("routing:anticipation") + f"?depot={depot.pk}", reverse("dashboard")):
+            self.assertEqual(self.client.get(url).status_code, 200, url)
+        api = self.client.get(f"/api/ai/anticipation/?depot={depot.pk}").json()
+        self.assertIn("expected_total", api)
+        self.assertEqual(len(self.client.get("/api/ai/models/").json()), 5)

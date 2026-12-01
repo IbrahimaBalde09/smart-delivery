@@ -27,7 +27,26 @@ Recherche : insertion parallèle la moins chère, puis *Guided Local Search* dan
 - Exécution **en arrière-plan** (thread, ou Celery si `CELERY_BROKER_URL` est défini), avec suivi en direct dans la page.
 - Optimisation **multi-dépôts** en parallèle, export CSV et **feuilles de route imprimables** par chauffeur.
 
-### IA
+### IA prédictive (Centre IA)
+Cinq modèles appris sur l'historique réel des livraisons (Gradient Boosting, scikit-learn). Ils sont évalués sur les 28 derniers jours, que les modèles n'ont jamais vus, et réentraînables depuis l'interface ou avec `python manage.py train_models`.
+
+| Modèle | Prédit | Utilisation | Démo (hors échantillon) |
+|---|---|---|---|
+| **Retards** | probabilité qu'un arrêt planifié soit en retard (> 15 min ou hors créneau) | alertes par arrêt, avec les raisons | AUC 0,89 ; les 10 % d'arrêts les plus risqués concentrent 44 % des retards |
+| **Retard attendu** | minutes de retard par arrêt | heure d'arrivée réaliste | MAE 6,0 min vs 9,6 (−37 %) |
+| **Échecs de livraison** | client absent, fermé, refus, accès | appel ou SMS de confirmation, éviter un 2ᵉ passage | AUC 0,71 ; top 10 % = 25 % des échecs (base 6,7 %) |
+| **Temps de service** | temps réellement passé chez le client | **utilisé par l'optimiseur** à la place du temps déclaré | MAE 2,5 min vs 4,1 (−40 %) |
+| **Commandes probables** | probabilité que chaque client commande à J+1…J+7 | volume attendu par client et par quartier | AUC 0,90 ; total journalier meilleur que la référence J-7 |
+
+Variables utilisées :
+- **contexte de la tournée** : heure prévue, rang de l'arrêt, distance depuis l'arrêt précédent, type de véhicule ;
+- **contexte du jour** : quartier, jour de la semaine, pluie (prévisions **Open-Meteo**) ;
+- **commande** : créneau, colis ;
+- **client** : son historique, calculé **sans fuite d'information** (uniquement à partir de ses livraisons antérieures).
+
+Chaque alerte est expliquée par occultation : on remplace une variable par sa valeur typique et on mesure la baisse du risque. Exemple : « Client : 5 échecs sur 54 livraisons (+3 pts) ».
+
+### Autres modèles
 - **ETA probabilistes (Monte-Carlo)** – `apps/routing/ai/risk.py` : chaque tournée est rejouée des centaines de fois avec congestion aux heures de pointe, aléas par tronçon et par journée, et durées de service variables. On obtient la probabilité de livrer dans le créneau, les arrivées au P90 et le risque d'heures supplémentaires.
 - **Prévision de la demande** – `apps/routing/ai/forecasting.py` :
   - Gradient Boosting entraîné sur un *ratio au niveau projeté* (tendance amortie), mélangé par stacking à un profil saisonnier ;
@@ -41,7 +60,7 @@ Recherche : insertion parallèle la moins chère, puis *Guided Local Search* dan
 Tableau de bord (KPI, carte du jour, prévision), création guidée d'une optimisation avec contrôle de charge, carte interactive des tournées (tracés routiers, focus par tournée), **diagramme de Gantt** de la journée, analyse de risque, gestion des commandes (recherche, filtres, import CSV géocodé), de la flotte et des dépôts.
 
 ### API REST
-`/api/` (navigable) : `depots`, `vehicles`, `orders` (filtres `depot`, `status`, `date`), `jobs` (POST = lance une optimisation, `GET /api/jobs/<id>/status/`), `forecast/?depot=<id>`.
+`/api/` (navigable) : `depots`, `vehicles`, `orders` (filtres `depot`, `status`, `date`), `jobs` (POST = lance une optimisation, `GET /api/jobs/<id>/status/`, prédictions IA par arrêt), `forecast/?depot=<id>`, `ai/models/`, `ai/anticipation/?depot=<id>&date=AAAA-MM-JJ`.
 
 ---
 
@@ -53,7 +72,7 @@ venv\Scripts\activate            # Windows  (Linux/macOS : source venv/bin/activ
 pip install -r requirements.txt
 
 python manage.py migrate
-python manage.py seed_demo --reset   # 3 hubs (Lyon, Paris, Marseille), flotte, ~7 mois d'historique
+python manage.py seed_demo --reset   # 3 hubs, ~800 clients, ~7 mois d'historique + entraînement de l'IA (≈ 1 min)
 python manage.py createsuperuser     # optionnel, pour /admin
 python manage.py runserver
 ```
@@ -61,6 +80,7 @@ python manage.py runserver
 Ouvrez http://127.0.0.1:8000 puis, depuis le tableau de bord, cliquez **Optimiser** sur un dépôt.
 
 > Les données de démonstration sont **fictives** (entreprises, téléphones) ; les adresses sont réparties autour de quartiers réels.
+> L'historique d'exécution (retards, échecs, temps sur place) est **simulé** par `apps/logistics/simulation.py` selon un mécanisme caché (heures de pointe, congestion de quartier, pluie, propension d'absence de chaque client…). Les modèles ne le connaissent pas et doivent le réapprendre. Avec de vraies données, il suffit d'alimenter `DeliveryOutcome` et de réentraîner.
 
 ### Configuration (`.env`, voir `.env.example`)
 
@@ -70,6 +90,8 @@ Ouvrez http://127.0.0.1:8000 puis, depuis le tableau de bord, cliquez **Optimise
 | `ROUTING_USE_OSRM`, `OSRM_URL` | distances routières réelles | `true`, serveur public OSRM |
 | `CELERY_BROKER_URL` | exécuter les optimisations via Celery | vide = thread |
 | `MAP_TILE_URL`, `MAP_TILE_ATTRIBUTION` | fond de carte | OpenStreetMap |
+| `WEATHER_ENABLED` | prévisions de pluie Open-Meteo pour les modèles | `true` |
+| `ML_MODELS_DIR` | dossier des modèles entraînés | `var/models` |
 
 Le serveur OSRM public et les tuiles OpenStreetMap conviennent pour une démo. En production, utilisez votre propre instance OSRM et un fournisseur de tuiles.
 
@@ -93,13 +115,19 @@ Les tests couvrent :
 
 ```
 apps/
-  logistics/            dépôts, véhicules, commandes, géocodage (API Adresse), seed_demo
+  logistics/            dépôts, véhicules, clients, commandes, résultats de livraison, géocodage
+    simulation.py       simulateur d'activité réaliste (démo) ; commande seed_demo
   routing/
     solver.py           modèle OR-Tools (CVRPTW) + référence plus proche voisin
     geo.py              matrices et tracés OSRM, cache, repli estimé
     services.py         orchestration : données → solveur → Monte-Carlo → base ; lancement async
     ai/risk.py          simulation Monte-Carlo des ETA
     ai/forecasting.py   prévision de demande + recommandation de flotte
+    ai/stop_models.py   retards, retard attendu, échecs, temps de service + explications
+    ai/propensity.py    commandes probables par client (J+1…J+7)
+    ai/anticipation.py  volume attendu par client et par quartier
+    ai/weather.py       prévisions de pluie Open-Meteo
+    ai/training.py      entraînement de tous les modèles (train_models, bouton Centre IA)
     api.py              API REST (DRF)
     views.py            pages web
 templates/              interface (design system dans static/css/styles.css)

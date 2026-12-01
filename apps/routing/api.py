@@ -42,6 +42,7 @@ class RouteStopSerializer(serializers.ModelSerializer):
             "stop_number", "order", "reference", "customer", "latitude", "longitude",
             "estimated_arrival_time", "estimated_departure_time", "arrival_p90",
             "on_time_probability", "wait_minutes", "load_after_kg", "distance_from_previous_km",
+            "ml_late_probability", "ml_expected_delay", "ml_failure_probability", "ml_service_minutes", "ml_reasons",
         ]
 
 
@@ -67,10 +68,13 @@ class JobSerializer(serializers.ModelSerializer):
             "id", "name", "delivery_date", "depot", "objective", "time_limit_seconds", "status",
             "progress_message", "total_distance_km", "total_duration_minutes", "total_assigned_orders",
             "total_cost_eur", "total_co2_kg", "baseline_distance_km", "baseline_cost_eur", "saved_percentage",
-            "on_time_rate", "matrix_source", "unassigned", "solver_stats", "error_message",
+            "on_time_rate", "expected_late", "expected_failures", "use_ai",
+            "matrix_source", "unassigned", "solver_stats", "error_message",
             "created_at", "started_at", "finished_at",
         ]
-        read_only_fields = [f for f in fields if f not in {"name", "delivery_date", "depot", "objective", "time_limit_seconds"}]
+        read_only_fields = [
+            f for f in fields if f not in {"name", "delivery_date", "depot", "objective", "time_limit_seconds", "use_ai"}
+        ]
         extra_kwargs = {"name": {"required": False}}
 
 
@@ -128,6 +132,40 @@ class JobViewSet(
     def status(self, request, pk=None):
         job = self.get_object()
         return Response({"id": job.pk, "status": job.status, "progress": job.progress_message, "error": job.error_message})
+
+
+@api_view(["GET"])
+def ai_models_api(request):
+    from .models import MLModel
+
+    return Response([
+        {"name": m.name, "title": m.title, "version": m.version, "trained_at": m.trained_at,
+         "train_size": m.train_size, "test_size": m.test_size,
+         "metrics": {k: v for k, v in m.metrics.items() if not isinstance(v, dict)}}
+        for m in MLModel.objects.all()
+    ])
+
+
+@api_view(["GET"])
+def anticipation_api(request):
+    from datetime import date, timedelta
+
+    from django.utils.dateparse import parse_date
+
+    from .ai.anticipation import anticipation
+
+    depot = get_object_or_404(Depot, pk=request.query_params.get("depot"))
+    target = parse_date(request.query_params.get("date") or "") or date.today() + timedelta(days=1)
+    result = anticipation(depot, target)
+    if result is None:
+        return Response({"detail": "Modèle non entraîné."}, status=status.HTTP_409_CONFLICT)
+    return Response({
+        "depot": depot.pk, "date": target, "booked": result["booked"], "expected_extra": result["expected_extra"],
+        "expected_total": result["expected_total"], "interval_80": result["interval"],
+        "customers": [{"id": r["customer"].pk, "code": r["customer"].code, "name": r["customer"].name,
+                       "probability": r["probability"], "expected_kg": r["expected_kg"]} for r in result["customers"]],
+        "zones": result["zones"],
+    })
 
 
 @api_view(["GET"])

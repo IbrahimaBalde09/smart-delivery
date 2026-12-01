@@ -17,4 +17,7 @@ urlpatterns = [
     path("jobs/<int:pk>/routes/<int:number>/sheet/", views.route_sheet_view, name="route_sheet"),
     path("multi-depot/", views.multi_depot_optimization_view, name="multi_depot_optimization"),
     path("prediction/", views.demand_prediction_view, name="demand_prediction"),
+    path("ai/", views.ai_center_view, name="ai_center"),
+    path("ai/retrain/", views.ai_retrain_view, name="ai_retrain"),
+    path("ai/anticipation/", views.anticipation_view, name="anticipation"),
 ]

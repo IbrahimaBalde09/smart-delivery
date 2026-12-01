@@ -35,7 +35,9 @@
             <a href="{% url 'routing:multi_depot_optimization' %}" class="{% if nav_section == 'routing:multi_depot_optimization' %}active{% endif %}">{% icon "layers" %} Multi-dépôts</a>
 
             <div class="nav-label">Intelligence</div>
-            <a href="{% url 'routing:demand_prediction' %}" class="{% if nav_section == 'routing:demand_prediction' %}active{% endif %}">{% icon "sparkles" %} Prévision de demande</a>
+            <a href="{% url 'routing:ai_center' %}" class="{% if nav_section == 'routing:ai_center' %}active{% endif %}">{% icon "sparkles" %} Centre IA</a>
+            <a href="{% url 'routing:anticipation' %}" class="{% if nav_section == 'routing:anticipation' %}active{% endif %}">{% icon "calendar" %} Commandes probables</a>
+            <a href="{% url 'routing:demand_prediction' %}" class="{% if nav_section == 'routing:demand_prediction' %}active{% endif %}">{% icon "chart" %} Prévision de demande</a>
 
             <div class="nav-label">Référentiel</div>
             <a href="{% url 'logistics:order_list' %}" class="{% if 'order' in nav_section %}active{% endif %}">

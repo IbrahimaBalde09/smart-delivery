@@ -13,7 +13,7 @@ from apps.logistics.models import Depot, Order, Vehicle
 
 from .ai.forecasting import forecast
 from .forms import OptimizationLaunchForm
-from .models import OptimizationJob, Route
+from .models import OptimizationJob, Route, RouteStop
 from .services import launch, reset_job_orders
 
 ROUTE_COLORS = [
@@ -75,6 +75,29 @@ def dashboard_view(request):
     demand = forecast(None)
     chart = {"ready": demand["ready"], "history": demand.get("history", {}), "forecast": demand.get("forecast", [])}
 
+    # IA : volume attendu demain par dépôt et arrêts à risque des tournées du jour
+    from .ai import registry
+    from .ai.stop_models import FAILURE_ALERT, LATE_ALERT
+
+    tomorrow = today + timedelta(days=1)
+    ai_tomorrow = []
+    if registry.is_ready("propensity"):
+        from .ai.anticipation import anticipation
+
+        for depot in depots:
+            result = anticipation(depot, tomorrow)
+            if result:
+                ai_tomorrow.append({"depot": depot, "booked": result["booked"], "extra": result["expected_extra"],
+                                    "total": result["expected_total"]})
+    risky_today = (
+        RouteStop.objects.filter(
+            route__optimization_job__delivery_date=today,
+            route__optimization_job__status=OptimizationJob.Status.SUCCESS,
+        )
+        .filter(Q(ml_failure_probability__gte=FAILURE_ALERT) | Q(ml_late_probability__gte=LATE_ALERT))
+        .count()
+    )
+
     context = {
         "today": today,
         "kpi": {
@@ -95,6 +118,10 @@ def dashboard_view(request):
         "recent_jobs": OptimizationJob.objects.select_related("depot")[:6],
         "map_data": map_data,
         "chart": chart,
+        "ai_tomorrow": ai_tomorrow,
+        "tomorrow": tomorrow,
+        "risky_today": risky_today,
+        "ai_ready": registry.is_ready("late", "failure"),
     }
     return render(request, "dashboard.html", context)
 
@@ -192,6 +219,21 @@ def _timeline(routes):
     return {"rows": rows, "hours": list(range(first, last + 1)), "hour_width": round(100 / (last - first), 3)}
 
 
+def _ai_alerts(routes):
+    """Arrêts au risque nettement supérieur à la normale, du plus au moins risqué."""
+    from .ai.stop_models import FAILURE_ALERT, LATE_ALERT
+
+    alerts = []
+    for route in routes:
+        for stop in route.stops.all():
+            stop.route_color = getattr(route, "color", "#4f46e5")
+            if stop.ml_failure_probability is None:
+                continue
+            if stop.ml_failure_probability >= FAILURE_ALERT or stop.ml_late_probability >= LATE_ALERT:
+                alerts.append(stop)
+    return sorted(alerts, key=lambda s: max(s.ml_failure_probability, s.ml_late_probability), reverse=True)
+
+
 def optimization_job_detail_view(request, pk):
     job = get_object_or_404(
         OptimizationJob.objects.select_related("depot").prefetch_related("routes__stops__order", "routes__vehicle"),
@@ -251,6 +293,7 @@ def optimization_job_detail_view(request, pk):
             "avg_utilization": round(avg_util * 100, 1),
             "saved_co2": round(job.saved_distance_km * co2_factor, 1),
             "total_orders": job.total_assigned_orders + len(job.unassigned or []),
+            "ai_alerts": _ai_alerts(routes),
         },
     )
 
@@ -285,6 +328,10 @@ def optimization_job_risk_view(request, pk):
             stops.append(stop)
     at_risk = sorted((s for s in stops if s.on_time_probability is not None and s.on_time_probability < 0.9),
                      key=lambda s: s.on_time_probability)
+    ai_stops = sorted(
+        (s for s in stops if s.ml_failure_probability is not None),
+        key=lambda s: max(s.ml_failure_probability, s.ml_late_probability), reverse=True,
+    )
     chart = {
         "labels": [r.vehicle.name for r in routes],
         "on_time": [round((r.on_time_rate or 0) * 100, 1) for r in routes],
@@ -297,6 +344,7 @@ def optimization_job_risk_view(request, pk):
             "job": job,
             "routes": routes,
             "at_risk": at_risk,
+            "ai_stops": ai_stops,
             "chart": chart,
             "runs": settings.ROUTING["MONTE_CARLO_RUNS"],
         },
@@ -330,6 +378,7 @@ def optimization_job_rerun_view(request, pk):
         depot=old.depot,
         objective=request.POST.get("objective") or old.objective,
         time_limit_seconds=old.time_limit_seconds,
+        use_ai=old.use_ai,
     )
     launch(job)
     return redirect("routing:optimization_job_detail", pk=job.pk)
@@ -423,3 +472,117 @@ def demand_prediction_view(request):
         {"depots": depots, "depot": depot, "result": result},
     )
 
+
+
+# ---------------------------------------------------------------------------
+# IA : centre des modèles et commandes à anticiper
+# ---------------------------------------------------------------------------
+
+TRAINING_FLAG = "ai-training-running"
+MODEL_DESCRIPTIONS = {
+    "late": ("Prédit, avant le départ, si une livraison arrivera en retard (> 15 min ou hors créneau).",
+             "Signaler les arrêts à risque, prévenir les clients, ajuster la tournée."),
+    "delay": ("Estime le retard en minutes de chaque arrêt planifié.",
+              "Afficher une heure d'arrivée réaliste au client."),
+    "failure": ("Prédit le risque d'échec de livraison : client absent, établissement fermé, refus, accès impossible.",
+                "Appeler le client la veille, déplacer l'arrêt, éviter un second passage."),
+    "service": ("Prédit le temps réellement passé chez le client (souvent sous-estimé à la saisie).",
+                "Utilisé par l'optimiseur à la place du temps déclaré : plannings plus fiables."),
+    "propensity": ("Probabilité que chaque client commande un jour donné, jusqu'à 7 jours à l'avance.",
+                   "Anticiper les volumes par quartier, préparer la flotte et les stocks."),
+}
+
+
+def _train_in_background():
+    from django.core.cache import cache
+    from django.db import close_old_connections
+
+    from .ai.training import train_all
+
+    close_old_connections()
+    try:
+        train_all()
+    finally:
+        cache.delete(TRAINING_FLAG)
+        close_old_connections()
+
+
+@require_POST
+def ai_retrain_view(request):
+    import threading
+
+    from django.core.cache import cache
+
+    if cache.add(TRAINING_FLAG, True, 30 * 60):
+        threading.Thread(target=_train_in_background, daemon=True, name="ai-training").start()
+        messages.success(request, "Entraînement lancé : les modèles seront à jour dans environ une minute.")
+    else:
+        messages.warning(request, "Un entraînement est déjà en cours.")
+    return redirect("routing:ai_center")
+
+
+def ai_center_view(request):
+    from django.core.cache import cache
+
+    from apps.logistics.models import DeliveryOutcome
+
+    from .models import MLModel
+
+    records = {m.name: m for m in MLModel.objects.all()}
+    cards = []
+    for name, (what, use) in MODEL_DESCRIPTIONS.items():
+        cards.append({"name": name, "record": records.get(name), "what": what, "use": use})
+    outcomes = DeliveryOutcome.objects
+    total = outcomes.count()
+    demand = forecast(None)
+    return render(
+        request,
+        "routing/ai_center.html",
+        {
+            "cards": cards,
+            "records": records,
+            "training": bool(cache.get(TRAINING_FLAG)),
+            "history": {
+                "deliveries": total,
+                "late_rate": outcomes.filter(is_late=True).count() / total if total else None,
+                "failure_rate": outcomes.filter(failed=True).count() / total if total else None,
+            },
+            "demand": demand,
+            "charts": {
+                name: {
+                    "calibration": r.metrics.get("calibration"),
+                    "importances": r.details.get("importances", []),
+                    "daily": r.metrics.get("daily"),
+                }
+                for name, r in records.items()
+            },
+        },
+    )
+
+
+def anticipation_view(request):
+    from .ai.anticipation import anticipation
+
+    depots = Depot.objects.filter(is_active=True)
+    depot = get_object_or_404(Depot, pk=request.GET["depot"]) if request.GET.get("depot") else depots.first()
+    tomorrow = date.today() + timedelta(days=1)
+    target = parse_date(request.GET.get("date") or "") or tomorrow
+    target = min(max(target, tomorrow), date.today() + timedelta(days=7))
+    result = anticipation(depot, target) if depot else None
+    depot_forecast = None
+    if depot:
+        demand = forecast(depot)
+        depot_forecast = next((f for f in demand.get("forecast", []) if f["date"] == target.isoformat()), None)
+    return render(
+        request,
+        "routing/anticipation.html",
+        {
+            "depots": depots,
+            "depot": depot,
+            "target": target,
+            "result": result,
+            "depot_forecast": depot_forecast,
+            "days": [date.today() + timedelta(days=k) for k in range(1, 8)],
+            "zones_json": [z for z in (result or {}).get("zones", []) if z["lat"] is not None],
+        },
+    )

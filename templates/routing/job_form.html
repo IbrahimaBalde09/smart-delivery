@@ -56,6 +56,13 @@
                     <span class="help">Plus de temps = meilleure solution (métaheuristique Guided Local Search).</span>
                     {% for e in form.time_limit_seconds.errors %}<span class="error">{{ e }}</span>{% endfor %}
                 </div>
+                <div class="field full" style="grid-column:1/-1">
+                    <label class="row" style="gap:10px;cursor:pointer;border:1px solid var(--border-strong);border-radius:12px;padding:12px 14px;font-weight:500">
+                        {{ form.use_ai }}
+                        <span><strong style="display:flex;align-items:center;gap:6px">{% icon "sparkles" "sm" %} Optimiser avec l'IA</strong>
+                        <span class="muted" style="font-size:12px">Temps de service prédits à partir de l'historique (au lieu des temps déclarés), puis prédiction du risque de retard et d'échec de chaque arrêt, avec les raisons.</span></span>
+                    </label>
+                </div>
                 <div class="field">
                     <label for="{{ form.name.id_for_label }}">Nom</label>
                     {{ form.name }}

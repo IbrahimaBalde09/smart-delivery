@@ -44,6 +44,31 @@
     </div>
 </section>
 
+{% if ai_stops %}
+<section class="card">
+    <div class="card-head"><div><h2>Prédictions de l'IA (historique réel)</h2><p>Modèles appris sur les livraisons passées : probabilité d'échec, de retard, retard attendu et temps de service, avec les raisons</p></div></div>
+    <div class="card-body flush table-wrap" style="margin-top:12px">
+        <table class="table table-compact">
+            <thead><tr><th>Tournée</th><th>Commande</th><th>Client</th><th>Échec</th><th>Retard</th><th class="right">Retard attendu</th><th class="right">Service prédit</th><th>Raisons</th></tr></thead>
+            <tbody>
+            {% for stop in ai_stops|slice:":25" %}
+                <tr>
+                    <td><span class="stop-marker" style="background:{{ stop.route_color }};width:22px;height:22px;font-size:10.5px;display:inline-grid">{{ stop.route_number }}</span></td>
+                    <td class="mono strong">{{ stop.order.reference }}</td>
+                    <td>{{ stop.order.customer_name }}</td>
+                    <td><span class="prob"><span class="bar {% if stop.ml_failure_probability >= 0.25 %}red{% elif stop.ml_failure_probability >= 0.10 %}amber{% else %}green{% endif %}"><span style="width:{{ stop.ml_failure_probability|pct_int }}%"></span></span>{{ stop.ml_failure_probability|pct }}</span></td>
+                    <td><span class="prob"><span class="bar {% if stop.ml_late_probability >= 0.15 %}red{% elif stop.ml_late_probability >= 0.08 %}amber{% else %}green{% endif %}"><span style="width:{{ stop.ml_late_probability|pct_int }}%"></span></span>{{ stop.ml_late_probability|pct }}</span></td>
+                    <td class="right num">{{ stop.ml_expected_delay|floatformat:0 }} min</td>
+                    <td class="right num">{{ stop.ml_service_minutes|floatformat:0 }} min <span class="faint">/ {{ stop.order.service_time_minutes }}</span></td>
+                    <td style="font-size:12px">{% for r in stop.ml_reasons %}<div>· {{ r.text }}</div>{% empty %}<span class="faint">Risque normal</span>{% endfor %}</td>
+                </tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</section>
+{% endif %}
+
 <section class="card">
     <div class="card-head"><div><h2>Livraisons à surveiller</h2><p>Arrêts dont la probabilité d'être à l'heure est inférieure à 90 %, du plus risqué au moins risqué</p></div></div>
     <div class="card-body flush table-wrap" style="margin-top:12px">
