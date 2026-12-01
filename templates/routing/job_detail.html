@@ -221,9 +221,9 @@
     </div>
     <div class="card-body flush table-wrap" style="margin-top:12px">
         <table class="table table-compact">
-            <thead><tr><th>#</th><th>Commande</th><th>Client · adresse</th><th>Créneau</th><th class="right">Arrivée</th><th class="right">Attente</th><th class="right">Poids</th><th class="right">Trajet</th><th>À l'heure</th><th>Avis de l'IA {% help "Ce que l'IA prévoit pour cet arrêt, d'après les livraisons passées : risque que le client soit absent, risque de retard, et temps réellement nécessaire sur place." %}</th></tr></thead>
+            <thead><tr><th>#</th><th>Commande</th><th>Client · adresse</th><th>Créneau</th><th class="right">Arrivée</th><th class="right">Attente</th><th class="right">Poids</th><th class="right">Trajet</th><th>À l'heure</th><th>Avis de l'IA {% help "Ce que l'IA prévoit pour cet arrêt, d'après les livraisons passées : risque que le client soit absent, risque de retard, et temps réellement nécessaire sur place." %}</th><th>Sur le terrain {% help "Ce que le chauffeur a enregistré sur son téléphone : livrée (avec heure, signature, photo) ou échec avec la raison." %}</th></tr></thead>
             <tbody>
-            <tr class="muted"><td>—</td><td colspan="3">Départ {{ job.depot.name }}</td><td class="right num">{{ route.start_time|time:"H:i" }}</td><td></td><td></td><td></td><td></td><td></td></tr>
+            <tr class="muted"><td>—</td><td colspan="3">Départ {{ job.depot.name }}</td><td class="right num">{{ route.start_time|time:"H:i" }}</td><td></td><td></td><td></td><td></td><td></td><td>{% if route.started_at %}<span class="badge badge-blue plain">partie {{ route.started_at|time:"H:i" }}</span>{% endif %}</td></tr>
             {% for stop in route.stops.all %}
                 <tr>
                     <td><span class="stop-marker" style="background:{{ route.color }};width:22px;height:22px;font-size:10.5px">{{ stop.stop_number }}</span></td>
@@ -242,9 +242,17 @@
                             {% if stop.ml_service_minutes %}<div class="faint" title="Temps sur place prévu par l'IA, et temps saisi à la commande">sur place ≈ {{ stop.ml_service_minutes|floatformat:0 }} min (saisi {{ stop.order.service_time_minutes }})</div>{% endif %}
                         {% else %}<span class="faint">—</span>{% endif %}
                     </td>
+                    <td class="nowrap" style="font-size:12px">
+                        {% if stop.execution_status == "delivered" %}<span class="badge badge-green">Livrée {{ stop.completed_at|time:"H:i" }}</span>
+                        {% elif stop.execution_status == "failed" %}<span class="badge badge-red" title="{{ stop.failure_note }}">Échec</span>
+                        {% elif stop.execution_status == "arrived" %}<span class="badge badge-amber">Sur place</span>
+                        {% else %}<span class="faint">—</span>{% endif %}
+                        {% if stop.signature %}<div><a href="{% url 'tracking:proof' stop.pk 'signature' %}" target="_blank">signature</a></div>{% endif %}
+                        {% if stop.photo %}<div><a href="{% url 'tracking:proof' stop.pk 'photo' %}" target="_blank">photo</a></div>{% endif %}
+                    </td>
                 </tr>
             {% endfor %}
-            <tr class="muted"><td>—</td><td colspan="3">Retour au dépôt</td><td class="right num">{{ route.end_time|time:"H:i" }}</td><td></td><td></td><td></td><td></td><td></td></tr>
+            <tr class="muted"><td>—</td><td colspan="3">Retour au dépôt</td><td class="right num">{{ route.end_time|time:"H:i" }}</td><td></td><td></td><td></td><td></td><td></td><td>{% if route.finished_at %}<span class="badge badge-green plain">terminée {{ route.finished_at|time:"H:i" }}</span>{% endif %}</td></tr>
             </tbody>
         </table>
     </div>

@@ -647,3 +647,32 @@ details.tech[open] > summary { margin-bottom: 12px; }
 
 select.input[multiple] { height: auto; min-height: 150px; padding: 6px; }
 select.input[multiple] option { padding: 5px 8px; border-radius: 6px; }
+
+
+/* ---------- Page chauffeur ------------------------------------------------- */
+
+.driver .stop { border-left: 4px solid var(--border); }
+.driver .stop.is-next { border-left-color: var(--brand); box-shadow: 0 0 0 3px var(--brand-50), var(--shadow); }
+.driver .stop.status-delivered { border-left-color: var(--green); opacity: .75; }
+.driver .stop.status-failed { border-left-color: var(--red); opacity: .75; }
+.driver .stop.status-arrived { border-left-color: var(--amber); }
+.driver .leg-num { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; background: var(--brand); color: white; font-weight: 700; flex: none; }
+.driver .status-delivered .leg-num { background: var(--green); }
+.driver .status-failed .leg-num { background: var(--red); }
+.action-row .btn { flex: 1 1 140px; }
+.sheet-dialog { border: 0; border-radius: 18px; padding: 22px; width: min(560px, calc(100vw - 24px)); box-shadow: var(--shadow-lg); }
+.sheet-dialog::backdrop { background: rgba(15, 23, 42, .55); }
+.signature-pad { width: 100%; height: 180px; border: 1.5px dashed var(--border-strong); border-radius: 12px; touch-action: none; background: white; cursor: crosshair; }
+.choice-line { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--border-strong); border-radius: 10px; cursor: pointer; font-size: 14px; }
+.choice-line:has(input:checked) { border-color: var(--brand); background: var(--brand-50); }
+
+/* ---------- Suivi en direct ---------------------------------------------- */
+
+.live-grid { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(320px, 1fr); gap: 16px; }
+.live-list { display: flex; flex-direction: column; max-height: 620px; overflow-y: auto; }
+.live-route { padding: 12px 16px; border-bottom: 1px solid #eef1f6; cursor: pointer; }
+.live-route:hover, .live-route.focused { background: #f7f8ff; }
+.truck-marker { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; color: white; border: 3px solid white; box-shadow: 0 3px 10px rgba(15, 23, 42, .45); }
+.truck-marker .icon { width: 17px; height: 17px; }
+.truck-marker.stale { filter: grayscale(.8); opacity: .7; }
+@media (max-width: 1100px) { .live-grid { grid-template-columns: 1fr; } }

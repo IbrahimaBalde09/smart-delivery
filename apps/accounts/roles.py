@@ -39,6 +39,10 @@ DRIVER_PAGES = {
     "routing:route_sheet",
     "assistant:ask",
     "assistant:suggestions",
+    "tracking:driver_route",
+    "tracking:route_action",
+    "tracking:stop_action",
+    "tracking:proof",
 }
 ADMIN_ONLY_PAGES = {
     "accounts:user_list",

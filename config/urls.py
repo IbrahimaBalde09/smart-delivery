@@ -15,6 +15,7 @@ urlpatterns = [
     path("", dashboard_view, name="dashboard"),
     path("", include("apps.accounts.urls")),
     path("assistant/", include("apps.assistant.urls")),
+    path("", include("apps.tracking.urls")),
     path("logistics/", include("apps.logistics.urls")),
     path("routing/", include("apps.routing.urls")),
     path("api/forecast/", api.forecast_api, name="api_forecast"),

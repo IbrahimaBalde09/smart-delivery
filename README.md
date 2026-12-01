@@ -56,6 +56,17 @@ Chaque alerte est expliquée par occultation : on remplace une variable par sa v
   - importance des variables par permutation ;
   - **recommandation de flotte** sur 7 jours.
 
+### Suivi des livraisons sur le terrain
+- **Chauffeur** (page mobile « Ma tournée », depuis « Mes tournées ») :
+  - boutons Démarrer, **Je suis arrivé**, **Livré** (signature au doigt, photo, nom du réceptionnaire) et **Échec** (raison, note, photo) ;
+  - guidage, appel du client, position GPS partagée environ une fois par minute pendant la tournée ;
+  - **hors connexion**, les actions restent sur le téléphone et partent quand le réseau revient.
+- **Planificateur** (menu « Suivi en direct ») : position des véhicules, livraisons faites ou en échec, avancement et retard estimé par tournée, mis à jour toutes les 30 s. Les preuves (signature, photo) sont visibles depuis la tournée.
+- **IA et replanification** : chaque livraison validée devient un résultat « terrain » qui sert à l'apprentissage. Une commande en échec repasse « à planifier » pour le prochain jour ouvré.
+- **Preuves** : rangées dans `var/media/` (non versionné) et servies uniquement aux planificateurs, administrateurs et au chauffeur concerné. Les fichiers sont vérifiés (vraies images, 8 Mo maximum).
+- **Démo** : `python manage.py simulate_live_day [--at 14:30] [--reset]` fait avancer les tournées du jour (résultats marqués « simulation »).
+- **En production** : la géolocalisation des téléphones exige le **HTTPS**, et l'application doit être en ligne pour être joignable depuis le terrain.
+
 ### Assistant de discussion
 Le bouton **« Une question ? »**, présent sur toutes les pages, ouvre un assistant pour tous les rôles.
 - **Base de connaissances intégrée** (`apps/assistant/knowledge.py`) : une quarantaine de fiches en langage simple, filtrées selon le rôle.

@@ -39,6 +39,7 @@ INSTALLED_APPS = [
     "rest_framework",
     "apps.accounts",
     "apps.assistant",
+    "apps.tracking",
     "apps.logistics",
     "apps.routing",
 ]
@@ -116,6 +117,12 @@ USE_TZ = True
 STATIC_URL = "/static/"
 STATICFILES_DIRS = [BASE_DIR / "static"]
 STATIC_ROOT = BASE_DIR / "staticfiles"
+
+# Preuves de livraison (signatures, photos) : hors du dossier public, servies
+# uniquement par une vue qui vérifie les droits (données personnelles).
+MEDIA_ROOT = BASE_DIR / os.getenv("MEDIA_DIR", "var/media")
+MEDIA_URL = "/media/"
+DATA_UPLOAD_MAX_MEMORY_SIZE = 12 * 1024 * 1024
 STORAGES = {
     "default": {"BACKEND": "django.core.files.storage.FileSystemStorage"},
     "staticfiles": {

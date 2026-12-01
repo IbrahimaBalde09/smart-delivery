@@ -26,7 +26,7 @@
     <div class="kpi hero">
         <div class="kpi-top">Livraisons étudiées par l'IA <span class="kpi-icon">{% icon "layers" %}</span></div>
         <div class="kpi-value">{{ history.deliveries|fr_number }}</div>
-        <div class="kpi-foot">C'est son « expérience » : plus il y en a, plus elle est précise</div>
+        <div class="kpi-foot">C'est son « expérience » : plus il y en a, plus elle est précise.{% if history.field %} Dont <strong>{{ history.field|fr_number }}</strong> enregistrées par les chauffeurs.{% else %} Les livraisons validées par les chauffeurs s'y ajoutent automatiquement.{% endif %}</div>
     </div>
     <div class="kpi">
         <div class="kpi-top"><span>Retards dans le passé {% help "Part des livraisons passées arrivées avec plus de 15 minutes de retard, ou après la fin du créneau du client." %}</span><span class="kpi-icon amber">{% icon "clock" %}</span></div>

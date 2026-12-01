@@ -99,6 +99,8 @@ class Route(models.Model):
     on_time_rate = models.FloatField(null=True, blank=True)
     return_p90 = models.TimeField(null=True, blank=True)
     geometry = models.JSONField(default=list, blank=True)
+    started_at = models.DateTimeField("démarrée à", null=True, blank=True)
+    finished_at = models.DateTimeField("terminée à", null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -106,6 +108,14 @@ class Route(models.Model):
 
     def __str__(self) -> str:
         return f"Tournée {self.sequence_number} - {self.vehicle.name}"
+
+    @property
+    def execution_state(self) -> str:
+        if self.finished_at:
+            return "finished"
+        if self.started_at:
+            return "in_progress"
+        return "planned"
 
 
 class RouteStop(models.Model):
@@ -124,6 +134,24 @@ class RouteStop(models.Model):
     ml_failure_probability = models.FloatField(null=True, blank=True)
     ml_service_minutes = models.FloatField(null=True, blank=True)
     ml_reasons = models.JSONField(default=list, blank=True)
+
+    # --- Exécution sur le terrain (saisie par le chauffeur) ---
+    class Execution(models.TextChoices):
+        PENDING = "pending", "À livrer"
+        ARRIVED = "arrived", "Sur place"
+        DELIVERED = "delivered", "Livrée"
+        FAILED = "failed", "Échec"
+
+    execution_status = models.CharField(max_length=20, choices=Execution.choices, default=Execution.PENDING)
+    arrived_at = models.DateTimeField(null=True, blank=True)
+    completed_at = models.DateTimeField(null=True, blank=True)
+    failure_reason = models.CharField(max_length=20, blank=True)
+    failure_note = models.CharField(max_length=300, blank=True)
+    recipient_name = models.CharField("réceptionnaire", max_length=120, blank=True)
+    signature = models.FileField(upload_to="preuves/signatures/%Y/%m/", blank=True)
+    photo = models.FileField(upload_to="preuves/photos/%Y/%m/", blank=True)
+    event_lat = models.FloatField(null=True, blank=True)
+    event_lon = models.FloatField(null=True, blank=True)
 
     class Meta:
         ordering = ["stop_number"]
@@ -161,3 +189,17 @@ class MLModel(models.Model):
 
     def __str__(self) -> str:
         return f"{self.title} v{self.version}"
+
+
+class VehiclePosition(models.Model):
+    """Position GPS envoyée par le téléphone du chauffeur pendant la tournée."""
+
+    route = models.ForeignKey(Route, on_delete=models.CASCADE, related_name="positions")
+    latitude = models.FloatField()
+    longitude = models.FloatField()
+    accuracy_m = models.FloatField(null=True, blank=True)
+    recorded_at = models.DateTimeField()
+
+    class Meta:
+        ordering = ["-recorded_at"]
+        indexes = [models.Index(fields=["route", "-recorded_at"])]

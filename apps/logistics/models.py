@@ -161,7 +161,13 @@ class DeliveryOutcome(models.Model):
         REFUSED = "refused", "Livraison refusée"
         ACCESS = "access", "Accès impossible"
 
-    order = models.OneToOneField(Order, on_delete=models.CASCADE, related_name="outcome")
+    class Source(models.TextChoices):
+        SIMULATION = "simulation", "Simulation (démo)"
+        FIELD = "terrain", "Terrain (chauffeur)"
+
+    # Plusieurs résultats possibles par commande : un nouvel essai après un échec.
+    order = models.ForeignKey(Order, on_delete=models.CASCADE, related_name="outcomes")
+    source = models.CharField(max_length=20, choices=Source.choices, default=Source.SIMULATION)
     planned_arrival = models.TimeField("arrivée prévue")
     actual_arrival = models.TimeField("arrivée réelle")
     delay_minutes = models.IntegerField("retard (min)")

@@ -37,6 +37,7 @@
                 {% if nav_running_jobs %}<span class="nav-badge live">{{ nav_running_jobs }} en cours</span>{% endif %}
             </a>
             <a href="{% url 'routing:multi_depot_optimization' %}" class="{% if nav_section == 'routing:multi_depot_optimization' %}active{% endif %}">{% icon "layers" %} Multi-dépôts</a>
+            <a href="{% url 'tracking:live' %}" class="{% if nav_section == 'tracking:live' or nav_section == 'tracking:driver_route' %}active{% endif %}">{% icon "pin" %} Suivi en direct</a>
 
             <div class="nav-label">Intelligence</div>
             <a href="{% url 'routing:ai_guide' %}" class="{% if nav_section == 'routing:ai_guide' %}active{% endif %}">{% icon "info" %} Comprendre l'IA</a>

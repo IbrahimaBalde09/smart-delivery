@@ -660,6 +660,7 @@ def ai_center_view(request):
             "training": bool(cache.get(TRAINING_FLAG)),
             "history": {
                 "deliveries": total,
+                "field": outcomes.filter(source="terrain").count(),
                 "late_rate": outcomes.filter(is_late=True).count() / total if total else None,
                 "failure_rate": outcomes.filter(failed=True).count() / total if total else None,
             },

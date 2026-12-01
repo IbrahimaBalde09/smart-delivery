@@ -15,7 +15,7 @@
 
     {% for route in routes %}
     {% with job=route.optimization_job %}
-    <a class="card" href="{% url 'routing:route_sheet' job.pk route.sequence_number %}" style="display:block;color:inherit">
+    <a class="card" href="{% url 'tracking:driver_route' route.pk %}" style="display:block;color:inherit">
         <div class="card-body row-between wrap" style="gap:16px">
             <div class="row" style="gap:14px">
                 <span class="kpi-icon {% if job.delivery_date == today %}green{% endif %}" style="width:44px;height:44px">{% icon "truck" "lg" %}</span>
@@ -32,7 +32,7 @@
                 <div><span class="trip-label">Retour</span><strong style="font-size:18px">{{ route.end_time|time:"H:i" }}</strong></div>
                 <div><span class="trip-label">Livraisons</span><strong style="font-size:18px">{{ route.stops.all|length }}</strong></div>
                 <div><span class="trip-label">Distance</span><strong style="font-size:18px">{{ route.total_distance_km|fr_number:0 }} km</strong></div>
-                <span class="btn btn-primary">Ouvrir la feuille de route {% icon "arrow-right" "sm" %}</span>
+                <span class="btn btn-primary">{% if route.finished_at %}Voir le résumé{% elif route.started_at %}Continuer ma tournée{% elif job.delivery_date == today %}Commencer ma tournée{% else %}Voir la tournée{% endif %} {% icon "arrow-right" "sm" %}</span>
             </div>
         </div>
     </a>
