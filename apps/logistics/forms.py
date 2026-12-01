@@ -3,104 +3,66 @@ from django import forms
 from .models import Depot, Order, Vehicle
 
 
-class DepotForm(forms.ModelForm):
+class StyledModelForm(forms.ModelForm):
+    """Ajoute les classes CSS de l'interface à tous les champs."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        for field in self.fields.values():
+            widget = field.widget
+            if isinstance(widget, forms.CheckboxInput):
+                widget.attrs.setdefault("class", "checkbox")
+            else:
+                widget.attrs.setdefault("class", "input")
+
+
+TIME = forms.TimeInput(attrs={"type": "time"}, format="%H:%M")
+
+
+class DepotForm(StyledModelForm):
     class Meta:
         model = Depot
         fields = [
-            "name",
-            "address",
-            "city",
-            "postal_code",
-            "country",
-            "latitude",
-            "longitude",
-            "is_active",
+            "name", "address", "postal_code", "city", "country",
+            "opening_time", "closing_time", "latitude", "longitude", "is_active",
         ]
-        labels = {
-            "name": "Nom du dépôt",
-            "address": "Adresse",
-            "city": "Ville",
-            "postal_code": "Code postal",
-            "country": "Pays",
-            "latitude": "Latitude",
-            "longitude": "Longitude",
-            "is_active": "Dépôt actif",
-        }
+        widgets = {"opening_time": TIME, "closing_time": TIME}
+        help_texts = {"latitude": "Laisser vide : géocodage automatique (API Adresse)."}
 
 
-class VehicleForm(forms.ModelForm):
+class VehicleForm(StyledModelForm):
     class Meta:
         model = Vehicle
         fields = [
-            "name",
-            "registration_number",
-            "capacity_kg",
-            "capacity_volume_m3",
-            "max_stops",
-            "depot",
+            "name", "registration_number", "kind", "depot",
+            "capacity_kg", "capacity_volume_m3", "max_stops",
+            "shift_start", "shift_end", "cost_per_km", "fixed_cost", "co2_g_per_km",
             "is_available",
         ]
-        labels = {
-            "name": "Nom du véhicule",
-            "registration_number": "Immatriculation",
-            "capacity_kg": "Capacité en kg",
-            "capacity_volume_m3": "Volume en m³",
-            "max_stops": "Nombre maximum d’arrêts",
-            "depot": "Dépôt",
-            "is_available": "Disponible",
-        }
+        widgets = {"shift_start": TIME, "shift_end": TIME}
 
 
-class OrderForm(forms.ModelForm):
+class OrderForm(StyledModelForm):
     class Meta:
         model = Order
         fields = [
-            "reference",
-            "customer_name",
-            "customer_phone",
-            "delivery_address",
-            "delivery_city",
-            "delivery_postal_code",
-            "delivery_country",
-            "latitude",
-            "longitude",
-            "demand_kg",
-            "volume_m3",
-            "service_time_minutes",
-            "delivery_date",
-            "time_window_start",
-            "time_window_end",
-            "status",
-            "notes",
-            "depot",
+            "reference", "customer_name", "customer_phone",
+            "delivery_address", "delivery_postal_code", "delivery_city", "delivery_country",
+            "depot", "delivery_date", "time_window_start", "time_window_end",
+            "demand_kg", "volume_m3", "service_time_minutes", "priority", "status",
+            "latitude", "longitude", "notes",
         ]
-        labels = {
-            "reference": "Référence",
-            "customer_name": "Nom du client",
-            "customer_phone": "Téléphone du client",
-            "delivery_address": "Adresse de livraison",
-            "delivery_city": "Ville de livraison",
-            "delivery_postal_code": "Code postal de livraison",
-            "delivery_country": "Pays de livraison",
-            "latitude": "Latitude",
-            "longitude": "Longitude",
-            "demand_kg": "Poids demandé en kg",
-            "volume_m3": "Volume en m³",
-            "service_time_minutes": "Temps de service en minutes",
-            "delivery_date": "Date de livraison",
-            "time_window_start": "Début du créneau horaire",
-            "time_window_end": "Fin du créneau horaire",
-            "status": "Statut",
-            "notes": "Notes",
-            "depot": "Dépôt",
-        }
         widgets = {
-            "delivery_date": forms.DateInput(attrs={"type": "date"}),
-            "time_window_start": forms.TimeInput(attrs={"type": "time"}),
-            "time_window_end": forms.TimeInput(attrs={"type": "time"}),
+            "delivery_date": forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d"),
+            "time_window_start": TIME,
+            "time_window_end": TIME,
             "notes": forms.Textarea(attrs={"rows": 3}),
         }
+        help_texts = {"latitude": "Laisser vide : géocodage automatique (API Adresse)."}
 
 
 class OrderCSVImportForm(forms.Form):
-    csv_file = forms.FileField(label="Fichier CSV")
+    csv_file = forms.FileField(
+        label="Fichier CSV",
+        widget=forms.ClearableFileInput(attrs={"class": "input", "accept": ".csv"}),
+    )

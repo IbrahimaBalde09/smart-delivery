@@ -1,15 +1,21 @@
 from django.contrib import admin
-from django.urls import path, include
+from django.urls import include, path
+from rest_framework.routers import DefaultRouter
 
+from apps.routing import api
 from apps.routing.views import dashboard_view
 
+router = DefaultRouter()
+router.register("depots", api.DepotViewSet)
+router.register("vehicles", api.VehicleViewSet)
+router.register("orders", api.OrderViewSet, basename="order")
+router.register("jobs", api.JobViewSet)
+
 urlpatterns = [
-    path('admin/', admin.site.urls),
-
-    # Dashboard principal
-    path('', dashboard_view, name='dashboard'),
-
-    # Apps
-    path('routing/', include('apps.routing.urls')),
-    path('logistics/', include('apps.logistics.urls')),
+    path("", dashboard_view, name="dashboard"),
+    path("logistics/", include("apps.logistics.urls")),
+    path("routing/", include("apps.routing.urls")),
+    path("api/forecast/", api.forecast_api, name="api_forecast"),
+    path("api/", include(router.urls)),
+    path("admin/", admin.site.urls),
 ]

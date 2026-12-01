@@ -1,63 +1,62 @@
 {% extends "base.html" %}
+{% load ui humanize %}
+
+{% block title %}Commandes{% endblock %}
+{% block page_title %}Commandes{% endblock %}
+{% block page_subtitle %}<p class="topbar-sub">{{ total|intcomma }} commande(s) correspondant aux filtres.</p>{% endblock %}
+{% block actions %}
+    <a class="btn" href="{% url 'logistics:order_import' %}">{% icon "upload" %} Importer CSV</a>
+    <a class="btn btn-primary" href="{% url 'logistics:order_create' %}">{% icon "plus" %} Nouvelle commande</a>
+{% endblock %}
 
 {% block content %}
-
-<section class="panel">
-    <div class="panel-header table-header">
-        <h3>📦 Commandes</h3>
-
-       <div class="order-actions">
-    <a class="order-action-btn order-action-primary" href="{% url 'logistics:order_create' %}">
-        ➕ Nouvelle commande
-    </a>
-
-    <a class="order-action-btn order-action-secondary" href="{% url 'logistics:order_import' %}">
-        📥 Importer CSV
-    </a>
-</div>
+<div class="card">
+    <div class="card-body" style="padding-bottom:14px">
+        <form class="filters" method="get">
+            <div class="search">{% icon "search" "sm" %}<input class="input" type="search" name="q" value="{{ filters.q }}" placeholder="Référence, client, ville, adresse…"></div>
+            <input class="input" type="date" name="date" value="{{ filters.date }}">
+            <select class="input" name="status">
+                <option value="">Tous statuts</option>
+                {% for value, label in statuses %}<option value="{{ value }}" {% if filters.status == value %}selected{% endif %}>{{ label }}</option>{% endfor %}
+            </select>
+            <select class="input" name="depot">
+                <option value="">Tous dépôts</option>
+                {% for d in depots %}<option value="{{ d.pk }}" {% if filters.depot == d.pk|stringformat:"s" %}selected{% endif %}>{{ d.name }}</option>{% endfor %}
+            </select>
+            <button class="btn btn-sm" type="submit">{% icon "search" "sm" %} Filtrer</button>
+            {% if querystring %}<a class="btn btn-sm btn-ghost" href="?">Réinitialiser</a>{% endif %}
+        </form>
     </div>
-
-    <table class="premium-table">
-        <thead>
-            <tr>
-                <th>Référence</th>
-                <th>Client</th>
-                <th>Ville</th>
-                <th>Date</th>
-                <th>Poids</th>
-                <th>Statut</th>
-                <th>Détail</th>
-            </tr>
-        </thead>
-
-        <tbody>
-            {% for order in orders %}
-            <tr>
-                <td><strong>{{ order.reference }}</strong></td>
-                <td>{{ order.customer_name }}</td>
-                <td>{{ order.delivery_city }}</td>
-                <td>{{ order.delivery_date }}</td>
-                <td>{{ order.demand_kg }} kg</td>
-                <td>
-                    <span class="badge">
-                        {{ order.get_status_display }}
-                    </span>
-                </td>
-                <td>
-                    <a class="btn" href="{% url 'logistics:order_detail' order.pk %}">
-                        Voir
-                    </a>
-                </td>
-            </tr>
+    <div class="table-wrap">
+        <table class="table">
+            <thead><tr><th>Référence</th><th>Client</th><th>Ville</th><th>Date</th><th>Créneau</th><th class="right">Poids</th><th class="right">Volume</th><th>Priorité</th><th>Statut</th></tr></thead>
+            <tbody>
+            {% for o in page %}
+                <tr>
+                    <td><a class="strong mono" href="{% url 'logistics:order_detail' o.pk %}">{{ o.reference }}</a></td>
+                    <td>{{ o.customer_name }}</td>
+                    <td>{{ o.delivery_city }} <span class="faint">{{ o.delivery_postal_code }}</span></td>
+                    <td class="nowrap num">{{ o.delivery_date|date:"d/m/Y" }}</td>
+                    <td class="nowrap num">{{ o.time_window_label }}</td>
+                    <td class="right num">{{ o.demand_kg|fr_number:1 }} kg</td>
+                    <td class="right num">{{ o.volume_m3|fr_number:2 }} m³</td>
+                    <td>{% if o.priority > 1 %}<span class="badge prio-{{ o.priority }} plain">{{ o.get_priority_display }}</span>{% else %}<span class="faint">Normale</span>{% endif %}</td>
+                    <td><span class="badge badge-{{ o.status }}">{{ o.get_status_display }}</span>{% if not o.is_geocoded %} <span class="badge badge-red plain" title="Sans coordonnées GPS">GPS</span>{% endif %}</td>
+                </tr>
             {% empty %}
-            <tr>
-                <td colspan="7" class="empty-state">
-                    Aucune commande disponible.
-                </td>
-            </tr>
+                <tr><td colspan="9"><div class="empty">{% icon "package" %}<h3>Aucune commande</h3><p>Modifiez les filtres ou importez un fichier CSV.</p></div></td></tr>
             {% endfor %}
-        </tbody>
-    </table>
-</section>
-
+            </tbody>
+        </table>
+    </div>
+    {% if page.paginator.num_pages > 1 %}
+    <div class="pagination">
+        <span>Page {{ page.number }} / {{ page.paginator.num_pages }}</span>
+        <div class="row" style="gap:6px">
+            {% if page.has_previous %}<a class="btn btn-sm" href="?{{ querystring }}&page={{ page.previous_page_number }}">{% icon "arrow-left" "sm" %} Précédent</a>{% endif %}
+            {% if page.has_next %}<a class="btn btn-sm" href="?{{ querystring }}&page={{ page.next_page_number }}">Suivant {% icon "arrow-right" "sm" %}</a>{% endif %}
+        </div>
+    </div>
+    {% endif %}
+</div>
 {% endblock %}

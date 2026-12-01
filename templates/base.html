@@ -1,83 +1,92 @@
-<!DOCTYPE html>
+{% load static ui %}<!DOCTYPE html>
 <html lang="fr">
 <head>
     <meta charset="UTF-8">
-    <title>Smart Delivery</title>
     <meta name="viewport" content="width=device-width, initial-scale=1">
-
-    {% load static %}
+    <title>{% block title %}Smart Delivery{% endblock %} · Smart Delivery</title>
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%234f46e5'/><path d='M8 22c0-6 4-12 16-12' stroke='white' stroke-width='3' fill='none' stroke-linecap='round'/><circle cx='8' cy='22' r='3' fill='white'/><circle cx='24' cy='10' r='3' fill='white'/></svg>">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500&display=swap" rel="stylesheet">
+    {% block head_extra %}{% endblock %}
     <link rel="stylesheet" href="{% static 'css/styles.css' %}">
 </head>
-
 <body>
-    <aside class="sidebar">
-        <div class="brand">
-            <div class="brand-icon">🚚</div>
-            <div>
-                <h1>Smart Delivery</h1>
-                <p>Plateforme logistique IA</p>
-            </div>
-        </div>
+{% include "partials/icons.html" %}
+<div class="app">
+    <aside class="sidebar no-print">
+        <a class="brand" href="{% url 'dashboard' %}">
+            <span class="brand-mark">{% icon "route" %}</span>
+            <span>
+                <span class="brand-name">Smart Delivery</span><br>
+                <span class="brand-sub">Optimisation de tournées</span>
+            </span>
+        </a>
 
-        <nav class="sidebar-nav">
-            <a class="active" href="{% url 'dashboard' %}">▦ Tableau de bord</a>
+        <nav class="nav">
+            <a href="{% url 'dashboard' %}" class="{% if nav_section == 'dashboard' %}active{% endif %}">{% icon "grid" %} Tableau de bord</a>
 
-            <span>GESTION</span>
-            <a href="{% url 'logistics:depot_list' %}">🏢 Dépôts</a>
-            <a href="{% url 'logistics:vehicle_list' %}">🚛 Véhicules</a>
-            <a href="{% url 'logistics:order_list' %}">📦 Commandes</a>
+            <div class="nav-label">Planification</div>
+            <a href="{% url 'routing:optimization_job_create' %}" class="{% if nav_section == 'routing:optimization_job_create' %}active{% endif %}">{% icon "zap" %} Nouvelle optimisation</a>
+            <a href="{% url 'routing:optimization_job_list' %}" class="{% if nav_section in 'routing:optimization_job_list routing:optimization_job_detail routing:optimization_job_risk' %}active{% endif %}">
+                {% icon "route" %} Tournées
+                {% if nav_running_jobs %}<span class="nav-badge live">{{ nav_running_jobs }} en cours</span>{% endif %}
+            </a>
+            <a href="{% url 'routing:multi_depot_optimization' %}" class="{% if nav_section == 'routing:multi_depot_optimization' %}active{% endif %}">{% icon "layers" %} Multi-dépôts</a>
 
-            <span>OPTIMISATION</span>
-            <a href="{% url 'routing:optimization_job_list' %}">⚡ Optimisation</a>
-            <a href="{% url 'routing:multi_depot_optimization' %}">🛰️ Multi-dépôts</a>
+            <div class="nav-label">Intelligence</div>
+            <a href="{% url 'routing:demand_prediction' %}" class="{% if nav_section == 'routing:demand_prediction' %}active{% endif %}">{% icon "sparkles" %} Prévision de demande</a>
 
-            <span>IA</span>
-            <a href="{% url 'routing:demand_prediction' %}">🤖 Prédiction</a>
+            <div class="nav-label">Référentiel</div>
+            <a href="{% url 'logistics:order_list' %}" class="{% if 'order' in nav_section %}active{% endif %}">
+                {% icon "package" %} Commandes
+                {% if nav_pending_today %}<span class="nav-badge">{{ nav_pending_today }}</span>{% endif %}
+            </a>
+            <a href="{% url 'logistics:vehicle_list' %}" class="{% if 'vehicle' in nav_section %}active{% endif %}">{% icon "truck" %} Flotte</a>
+            <a href="{% url 'logistics:depot_list' %}" class="{% if 'depot' in nav_section and 'multi' not in nav_section %}active{% endif %}">{% icon "warehouse" %} Dépôts</a>
         </nav>
 
-        <div class="system-card">
-            <strong>🟢 Système opérationnel</strong>
-            <p>Tous les services sont actifs</p>
-        </div>
-
-        <div class="user-card">
-            <div class="avatar">A</div>
-            <div>
-                <strong>Admin</strong>
-                <p>Administrateur</p>
+        <div class="sidebar-foot">
+            <div class="row" style="justify-content:space-between">
+                <span><span class="status-dot"></span>Moteur OR-Tools prêt</span>
+            </div>
+            <div class="row" style="margin-top:8px;gap:14px">
+                <a href="/api/">{% icon "api" "sm" %} API</a>
+                <a href="{% url 'admin:index' %}">Admin</a>
             </div>
         </div>
     </aside>
 
     <section class="main">
-        <header class="topbar">
+        <header class="topbar no-print">
             <div>
-                <h2>Tableau de bord</h2>
-                <p>Bienvenue sur votre centre de pilotage logistique</p>
+                {% block crumbs %}{% endblock %}
+                <h1>{% block page_title %}{% endblock %}</h1>
+                {% block page_subtitle %}{% endblock %}
             </div>
-
-            <div class="topbar-right">
-                <input type="text" placeholder="Rechercher...">
-                <span class="bell">🔔</span>
-                <div class="admin-mini">
-                    <div class="avatar-small">A</div>
-                    <div>
-                        <strong>Admin</strong>
-                        <p>Administrateur</p>
-                    </div>
-                </div>
-            </div>
+            <div class="topbar-actions">{% block actions %}{% endblock %}</div>
         </header>
 
         <main class="content">
-            {% if messages %}
-                {% for message in messages %}
-                    <div class="alert">{{ message }}</div>
-                {% endfor %}
-            {% endif %}
-
             {% block content %}{% endblock %}
         </main>
     </section>
+</div>
+
+{% if messages %}
+<div class="toasts">
+    {% for message in messages %}
+    <div class="toast {{ message.tags }}">
+        {% if message.tags == "warning" %}{% icon "alert" %}{% elif message.tags == "error" %}{% icon "x" %}{% else %}{% icon "check" %}{% endif %}
+        <span>{{ message }}</span>
+        <button type="button" onclick="this.parentElement.remove()" aria-label="Fermer">×</button>
+    </div>
+    {% endfor %}
+</div>
+{% endif %}
+
+<script>window.SD_TILES = { url: "{{ map_tile_url|escapejs }}", attribution: "{{ map_tile_attribution|escapejs }}" };</script>
+<script src="{% static 'js/app.js' %}"></script>
+{% block scripts %}{% endblock %}
 </body>
 </html>

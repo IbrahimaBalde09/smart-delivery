@@ -1,0 +1,91 @@
+{% extends "base.html" %}
+{% load ui %}
+
+{% block title %}Analyse de risque · {{ job.name }}{% endblock %}
+{% block crumbs %}<div class="crumbs"><a href="{% url 'routing:optimization_job_list' %}">Tournées</a> / <a href="{% url 'routing:optimization_job_detail' job.pk %}">#{{ job.pk }}</a> / Risque</div>{% endblock %}
+{% block page_title %}Analyse de risque de retard{% endblock %}
+{% block page_subtitle %}<p class="topbar-sub">{{ job.name }} · {{ runs }} simulations Monte-Carlo par tournée</p>{% endblock %}
+{% block actions %}<a class="btn" href="{% url 'routing:optimization_job_detail' job.pk %}">{% icon "arrow-left" %} Retour au plan</a>{% endblock %}
+
+{% block content %}
+<div class="callout info">
+    {% icon "dice" %}
+    <div>
+        <strong>Comment c'est calculé</strong>
+        Le plan du solveur suppose des temps de trajet moyens. Ici chaque tournée est rejouée {{ runs }} fois avec des aléas réalistes :
+        congestion aux heures de pointe (×1,3 entre 7 h 30–9 h 30 et 16 h 30–19 h), variabilité de chaque trajet (log-normale, σ = 22 %),
+        aléa commun à la journée (météo, travaux : σ = 10 %) et durée de service variable (loi Gamma). On en déduit, pour chaque client,
+        la probabilité d'arriver avant la fin de son créneau et l'heure d'arrivée au 90ᵉ percentile.
+    </div>
+</div>
+
+<section class="grid grid-main">
+    <div class="card">
+        <div class="card-head"><div><h2>Ponctualité par tournée</h2><p>Probabilité moyenne de respecter le créneau</p></div></div>
+        <div class="card-body"><div class="chart-box sm"><canvas id="riskChart"></canvas></div></div>
+    </div>
+    <div class="card">
+        <div class="card-head"><div><h2>Heures supplémentaires</h2><p>Retour au dépôt dans 90 % des scénarios</p></div></div>
+        <div class="card-body flush" style="margin-top:10px">
+            <table class="table table-compact">
+                <thead><tr><th>Tournée</th><th class="right">Prévu</th><th class="right">P90</th><th class="right">Fin de service</th></tr></thead>
+                <tbody>
+                {% for route in routes %}
+                <tr>
+                    <td class="nowrap"><span class="route-swatch" style="background:{{ route.color }};display:inline-block;vertical-align:-1px;margin-right:6px"></span>{{ route.vehicle.name }}</td>
+                    <td class="right num">{{ route.end_time|time:"H:i" }}</td>
+                    <td class="right num strong" {% if route.overtime %}style="color:var(--red)"{% endif %}>{{ route.return_p90|time:"H:i" }}</td>
+                    <td class="right num">{{ route.vehicle.shift_end|time:"H:i" }} {% if route.overtime %}<span class="badge badge-red plain">dépassement</span>{% endif %}</td>
+                </tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</section>
+
+<section class="card">
+    <div class="card-head"><div><h2>Livraisons à surveiller</h2><p>Arrêts dont la probabilité d'être à l'heure est inférieure à 90 %, du plus risqué au moins risqué</p></div></div>
+    <div class="card-body flush table-wrap" style="margin-top:12px">
+        <table class="table table-compact">
+            <thead><tr><th>Tournée</th><th>Commande</th><th>Client</th><th>Créneau</th><th class="right">Arrivée prévue</th><th class="right">Arrivée P90</th><th>Probabilité à l'heure</th><th>Recommandation</th></tr></thead>
+            <tbody>
+            {% for stop in at_risk %}
+                <tr>
+                    <td><span class="stop-marker" style="background:{{ stop.route_color }};width:22px;height:22px;font-size:10.5px;display:inline-grid">{{ stop.route_number }}</span></td>
+                    <td class="mono strong">{{ stop.order.reference }}</td>
+                    <td>{{ stop.order.customer_name }}</td>
+                    <td class="nowrap">{{ stop.order.time_window_label }}</td>
+                    <td class="right num">{{ stop.estimated_arrival_time|time:"H:i" }}</td>
+                    <td class="right num strong">{{ stop.arrival_p90|time:"H:i" }}</td>
+                    <td><span class="prob"><span class="bar {{ stop.on_time_probability|risk_class }}"><span style="width:{{ stop.on_time_probability|pct_int }}%"></span></span>{{ stop.on_time_probability|pct }}</span></td>
+                    <td class="muted" style="font-size:12.5px">{% if stop.on_time_probability < 0.7 %}Prévenir le client ou avancer l'arrêt{% else %}Surveiller en temps réel{% endif %}</td>
+                </tr>
+            {% empty %}
+                <tr><td colspan="8"><div class="empty">{% icon "shield" %}<h3>Aucun arrêt à risque</h3><p>Toutes les livraisons ont au moins 90 % de chances d'être dans le créneau.</p></div></td></tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</section>
+
+{{ chart|json_script:"chart-data" }}
+{% endblock %}
+
+{% block scripts %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<script>
+(function () {
+    SD.setupCharts();
+    const c = SD.data("chart-data");
+    new Chart(document.getElementById("riskChart"), {
+        type: "bar",
+        data: { labels: c.labels, datasets: [{ label: "À l'heure (%)", data: c.on_time, backgroundColor: c.colors, borderRadius: 6, maxBarThickness: 46 }] },
+        options: {
+            plugins: { legend: { display: false }, tooltip: { callbacks: { label: (ctx) => ` ${ctx.parsed.y.toFixed(1)} % à l'heure` } } },
+            scales: { y: { min: 0, max: 100, ticks: { callback: (v) => v + " %" } }, x: { grid: { display: false } } },
+        },
+    });
+})();
+</script>
+{% endblock %}

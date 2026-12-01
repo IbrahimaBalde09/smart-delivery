@@ -1,218 +1,204 @@
 {% extends "base.html" %}
+{% load ui humanize %}
+
+{% block title %}Tableau de bord{% endblock %}
+{% block head_extra %}<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">{% endblock %}
+{% block page_title %}Tableau de bord{% endblock %}
+{% block page_subtitle %}<p class="topbar-sub">{{ today|date:"l j F Y"|capfirst }} · centre de pilotage des livraisons</p>{% endblock %}
+{% block actions %}
+    <a class="btn" href="{% url 'routing:multi_depot_optimization' %}">{% icon "layers" %} Tout optimiser</a>
+    <a class="btn btn-primary" href="{% url 'routing:optimization_job_create' %}">{% icon "zap" %} Nouvelle optimisation</a>
+{% endblock %}
 
 {% block content %}
-
-<div class="kpi-row">
-    <div class="kpi-card">
-        <div class="kpi-icon blue">🛒</div>
-        <div>
-            <span>Commandes totales</span>
-            <h3>{{ total_orders|default:0 }}</h3>
-            <p>↗ +12% vs semaine dernière</p>
-        </div>
+<section class="kpis">
+    <div class="kpi hero">
+        <div class="kpi-top">Économies (30 jours) <span class="kpi-icon">{% icon "euro" %}</span></div>
+        {% if kpi.orders_30d %}
+        <div class="kpi-value">{{ kpi.saved_cost|fr_number }}<small>€</small></div>
+        <div class="kpi-foot"><span class="delta">−{{ kpi.saved_pct|fr_number:1 }} % km</span> soit {{ kpi.saved_km|fr_number }} km évités vs planification manuelle</div>
+        {% else %}
+        <div class="kpi-value">—</div>
+        <div class="kpi-foot">Lancez une première optimisation pour mesurer les gains face à une planification manuelle</div>
+        {% endif %}
     </div>
-
-    <div class="kpi-card">
-        <div class="kpi-icon green">🎯</div>
-        <div>
-            <span>Optimisations</span>
-            <h3>{{ total_jobs|default:0 }}</h3>
-            <p>↗ 0% vs semaine dernière</p>
-        </div>
+    <div class="kpi">
+        <div class="kpi-top">À planifier aujourd'hui <span class="kpi-icon amber">{% icon "package" %}</span></div>
+        <div class="kpi-value">{{ kpi.pending_today }}<small>commandes</small></div>
+        <div class="kpi-foot">{{ kpi.planned_today }} déjà planifiées · {{ kpi.kg_today|fr_number }} kg au total</div>
     </div>
-
-    <div class="kpi-card">
-        <div class="kpi-icon orange">🔗</div>
-        <div>
-            <span>Distance totale</span>
-            <h3>{{ total_distance|default:0 }} km</h3>
-            <p>↗ +8% vs semaine dernière</p>
-        </div>
+    <div class="kpi">
+        <div class="kpi-top">Ponctualité prévue <span class="kpi-icon green">{% icon "shield" %}</span></div>
+        <div class="kpi-value">{% if kpi.on_time is not None %}{{ kpi.on_time|fr_number:1 }}<small>%</small>{% else %}—{% endif %}</div>
+        <div class="kpi-foot">Probabilité Monte-Carlo de livrer dans le créneau</div>
     </div>
-
-    <div class="kpi-card">
-        <div class="kpi-icon purple">🌿</div>
-        <div>
-            <span>CO₂ économisé</span>
-            <h3>{{ total_co2|default:0 }} kg</h3>
-            <p>↗ 0% vs semaine dernière</p>
-        </div>
+    <div class="kpi">
+        <div class="kpi-top">Remplissage moyen <span class="kpi-icon sky">{% icon "gauge" %}</span></div>
+        <div class="kpi-value">{% if kpi.utilization is not None %}{{ kpi.utilization|fr_number:1 }}<small>%</small>{% else %}—{% endif %}</div>
+        <div class="kpi-foot">Charge (kg) / capacité des véhicules utilisés</div>
     </div>
-</div>
-
-<div class="dashboard-grid">
-    <section class="panel map-panel">
-        <div class="panel-header">
-            <h3>🗺️ Carte logistique France</h3>
-        </div>
-
-        <div id="logisticsMap"></div>
-
-        <div class="map-legend">
-            <strong>Légende</strong>
-            <p><span class="legend-dot depot"></span> Dépôts</p>
-            <p><span class="legend-dot order"></span> Commandes</p>
-        </div>
-    </section>
-
-    <section class="panel actions-panel">
-        <div class="panel-header">
-            <h3>⚡ Actions rapides</h3>
-        </div>
-
-        <div class="premium-actions">
-            <a href="{% url 'logistics:order_create' %}" class="premium-btn blue-btn">
-                <span>＋</span>
-                <strong>Nouvelle commande</strong>
-                <small>Créer une nouvelle livraison</small>
-            </a>
-
-            <a href="{% url 'routing:optimization_job_create' %}" class="premium-btn green-btn">
-                <span>🚀</span>
-                <strong>Lancer optimisation</strong>
-                <small>Optimiser les tournées</small>
-            </a>
-
-            <a href="{% url 'routing:multi_depot_optimization' %}" class="premium-btn violet-btn">
-                <span>🏢</span>
-                <strong>Multi-dépôts</strong>
-                <small>Optimisation multi-sites</small>
-            </a>
-
-            <a href="{% url 'routing:demand_prediction' %}" class="premium-btn indigo-btn">
-                <span>🤖</span>
-                <strong>Prédiction IA</strong>
-                <small>Anticiper la demande</small>
-            </a>
-        </div>
-    </section>
-
-    <section class="panel status-panel">
-        <div class="panel-header">
-            <h3>📡 Statut opérationnel</h3>
-        </div>
-
-        <div class="status-grid">
-            <div>
-                <span>🏭</span>
-                <p>Dépôts actifs</p>
-                <strong>{{ total_depots|default:0 }}</strong>
-            </div>
-
-            <div>
-                <span>🚛</span>
-                <p>Véhicules</p>
-                <strong>{{ total_vehicles|default:0 }}</strong>
-            </div>
-
-            <div>
-                <span>⏱️</span>
-                <p>Commandes en attente</p>
-                <strong>{{ pending_orders|default:0 }}</strong>
-            </div>
-        </div>
-
-        <div class="system-ok">Système opérationnel</div>
-    </section>
-</div>
-
-<section class="panel table-panel">
-    <div class="panel-header table-header">
-        <h3>📦 Dernières commandes</h3>
-        <a href="{% url 'logistics:order_list' %}">Voir toutes les commandes →</a>
+    <div class="kpi">
+        <div class="kpi-top">Demande prévue demain <span class="kpi-icon">{% icon "sparkles" %}</span></div>
+        {% if kpi.next_forecast %}
+            <div class="kpi-value">{{ kpi.next_forecast.p50|floatformat:0 }}<small>commandes</small></div>
+            <div class="kpi-foot">Intervalle 80 % : {{ kpi.next_forecast.p10|floatformat:0 }} – {{ kpi.next_forecast.p90|floatformat:0 }}</div>
+        {% else %}
+            <div class="kpi-value">—</div><div class="kpi-foot">Historique insuffisant</div>
+        {% endif %}
     </div>
-
-    <table class="premium-table">
-        <thead>
-            <tr>
-                <th>Référence</th>
-                <th>Client</th>
-                <th>Ville</th>
-                <th>Date</th>
-                <th>Statut</th>
-            </tr>
-        </thead>
-
-        <tbody>
-            {% for order in recent_orders %}
-            <tr>
-                <td><strong>{{ order.reference }}</strong></td>
-                <td>{{ order.customer_name }}</td>
-                <td>{{ order.delivery_city }}</td>
-                <td>{{ order.delivery_date }}</td>
-                <td><span class="badge">{{ order.get_status_display }}</span></td>
-            </tr>
-            {% empty %}
-            <tr>
-                <td colspan="5" class="empty-state">
-                    <div>📭</div>
-                    <strong>Aucune commande</strong>
-                    <p>Aucune commande récente à afficher</p>
-                </td>
-            </tr>
-            {% endfor %}
-        </tbody>
-    </table>
+    <div class="kpi">
+        <div class="kpi-top">CO₂ émis (30 jours) <span class="kpi-icon teal">{% icon "leaf" %}</span></div>
+        <div class="kpi-value">{{ kpi.co2|fr_number }}<small>kg</small></div>
+        <div class="kpi-foot">{{ kpi.orders_30d|intcomma }} livraisons optimisées</div>
+    </div>
 </section>
 
-<footer class="footer">
-    © 2026 Smart Delivery — Tous droits réservés
-</footer>
+<section class="grid grid-main">
+    <div class="card">
+        <div class="card-head">
+            <div><h2>Livraisons du jour</h2><p>Commandes du {{ today|date:"d/m" }} par statut et dépôts actifs</p></div>
+            <a class="btn btn-sm" href="{% url 'logistics:order_list' %}?date={{ today|date:'Y-m-d' }}">Voir la liste</a>
+        </div>
+        <div class="card-body flush" style="margin-top:14px">
+            <div class="map-shell">
+                <div id="map" class="map"></div>
+                <div class="map-legend">
+                    <span><span class="legend-dot" style="background:#d97706"></span>À planifier</span>
+                    <span><span class="legend-dot" style="background:#4f46e5"></span>Planifiée</span>
+                    <span><span class="legend-dot" style="background:#0f172a;border-radius:3px"></span>Dépôt</span>
+                </div>
+            </div>
+        </div>
+    </div>
 
-{{ map_points|json_script:"map-points" }}
+    <div class="card">
+        <div class="card-head"><div><h2>Dépôts aujourd'hui</h2><p>Lancez l'optimisation d'un dépôt en un clic</p></div></div>
+        <div class="card-body flush" style="margin-top:10px">
+            <table class="table">
+                <thead><tr><th>Dépôt</th><th class="right">À planifier</th><th class="right">Flotte</th><th></th></tr></thead>
+                <tbody>
+                {% for depot in depots %}
+                    <tr>
+                        <td><span class="strong">{{ depot.name }}</span><div class="muted" style="font-size:12px">{{ depot.planned_today }} planifiée(s)</div></td>
+                        <td class="right num">{% if depot.pending_today %}<span class="badge badge-amber">{{ depot.pending_today }}</span>{% else %}<span class="faint">0</span>{% endif %}</td>
+                        <td class="right num">{{ depot.fleet }}</td>
+                        <td class="right">
+                            {% if depot.pending_today %}
+                                <a class="btn btn-sm btn-primary" href="{% url 'routing:optimization_job_create' %}?depot={{ depot.pk }}&date={{ today|date:'Y-m-d' }}">{% icon "play" "sm" %} Optimiser</a>
+                            {% else %}
+                                <span class="badge badge-green plain">À jour</span>
+                            {% endif %}
+                        </td>
+                    </tr>
+                {% empty %}
+                    <tr><td colspan="4"><div class="empty">{% icon "warehouse" %}<h3>Aucun dépôt</h3><p>Lancez <code>python manage.py seed_demo</code> pour charger la démo.</p></div></td></tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</section>
 
-<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<section class="grid grid-main">
+    <div class="card">
+        <div class="card-head">
+            <div><h2>Demande : historique et prévision IA</h2><p>Commandes par jour, tous dépôts · bande = intervalle de prévision à 80 %</p></div>
+            <a class="btn btn-sm" href="{% url 'routing:demand_prediction' %}">{% icon "sparkles" "sm" %} Détails du modèle</a>
+        </div>
+        <div class="card-body">
+            {% if chart.ready %}<div class="chart-box"><canvas id="demandChart"></canvas></div>
+            {% else %}<div class="empty">{% icon "chart" %}<h3>Pas encore de prévision</h3><p>Il faut au moins quelques mois d'historique.</p></div>{% endif %}
+        </div>
+    </div>
+
+    <div class="card">
+        <div class="card-head">
+            <div><h2>Dernières optimisations</h2></div>
+            <a class="btn btn-sm btn-ghost" href="{% url 'routing:optimization_job_list' %}">Tout voir {% icon "arrow-right" "sm" %}</a>
+        </div>
+        <div class="card-body flush" style="margin-top:10px">
+            <div class="route-list">
+            {% for job in recent_jobs %}
+                <a class="route-item" href="{% url 'routing:optimization_job_detail' job.pk %}" style="grid-template-columns:1fr auto">
+                    <div>
+                        <div class="title" style="color:var(--text)">{{ job.depot.city }} · {{ job.delivery_date|date:"d/m" }}</div>
+                        <div class="meta">
+                            {% if job.status == "success" %}
+                                <span>{{ job.total_assigned_orders }} livraisons</span>
+                                <span>{{ job.total_distance_km|floatformat:0 }} km</span>
+                                <span style="color:var(--green);font-weight:600">−{{ job.saved_percentage|fr_number:0 }} % km</span>
+                            {% else %}
+                                <span>{{ job.get_objective_display }}</span>
+                            {% endif %}
+                        </div>
+                    </div>
+                    <span class="badge badge-{{ job.status }}">{{ job.get_status_display }}</span>
+                </a>
+            {% empty %}
+                <div class="empty">{% icon "route" %}<h3>Aucune optimisation</h3><p>Commencez par optimiser un dépôt.</p></div>
+            {% endfor %}
+            </div>
+        </div>
+    </div>
+</section>
+
+{{ map_data|json_script:"map-data" }}
+{{ chart|json_script:"chart-data" }}
+{% endblock %}
+
+{% block scripts %}
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
 <script>
-    const mapPoints = JSON.parse(document.getElementById("map-points").textContent);
-
-    const map = L.map("logisticsMap").setView([46.603354, 1.888334], 6);
-
-    L.tileLayer("https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png", {
-        maxZoom: 19,
-        attribution: "&copy; OpenStreetMap &copy; CARTO"
-    }).addTo(map);
-
+(function () {
+    const data = SD.data("map-data");
+    const map = SD.map("map");
     const bounds = [];
+    const colors = { pending: "#d97706", planned: "#4f46e5", delivered: "#059669" };
 
-    const depotIcon = L.divIcon({
-        className: "leaflet-premium-marker depot-marker-map",
-        html: "🏭",
-        iconSize: [36, 36],
-        iconAnchor: [18, 18]
+    data.orders.forEach((o) => {
+        L.circleMarker([o.lat, o.lon], {
+            radius: 5, weight: 1.5, color: "#fff", fillColor: colors[o.status] || "#64748b", fillOpacity: .9,
+        }).addTo(map).bindPopup(`<div class="popup-title">${SD.escape(o.ref)}</div>${SD.escape(o.client)}<br><span class="muted">${o.kg} kg</span>`);
+        bounds.push([o.lat, o.lon]);
     });
-
-    const orderIcon = L.divIcon({
-        className: "leaflet-premium-marker order-marker-map",
-        html: "",
-        iconSize: [18, 18],
-        iconAnchor: [9, 9]
+    data.depots.forEach((d) => {
+        L.marker([d.lat, d.lon], { icon: SD.depotIcon(), zIndexOffset: 1000 }).addTo(map)
+            .bindPopup(`<div class="popup-title">${SD.escape(d.name)}</div>${d.pending} commande(s) à planifier`);
+        bounds.push([d.lat, d.lon]);
     });
+    if (bounds.length) map.fitBounds(bounds, { padding: [30, 30] }); else map.setView([46.6, 2.4], 6);
 
-    mapPoints.depots.forEach((depot) => {
-        if (depot.latitude && depot.longitude) {
-            L.marker([depot.latitude, depot.longitude], { icon: depotIcon })
-                .addTo(map)
-                .bindPopup(`<strong>${depot.name}</strong><br>${depot.city}`);
+    const chart = SD.data("chart-data");
+    if (!chart.ready) return;
+    SD.setupCharts();
+    const hist = chart.history, fc = chart.forecast;
+    const n = 60;
+    const histDates = hist.dates.slice(-n), histValues = hist.orders.slice(-n);
+    const labels = histDates.concat(fc.map((f) => f.date));
+    const pad = (arr, before) => Array(before).fill(null).concat(arr);
+    const lastIdx = histDates.length - 1;
 
-            bounds.push([depot.latitude, depot.longitude]);
-        }
+    new Chart(document.getElementById("demandChart"), {
+        type: "line",
+        data: {
+            labels: labels.map(SD.shortDate),
+            datasets: [
+                { label: "P90", data: pad(fc.map((f) => f.p90), histDates.length), borderWidth: 0, pointRadius: 0, fill: "+1", backgroundColor: "rgba(79,70,229,.12)" },
+                { label: "P10", data: pad(fc.map((f) => f.p10), histDates.length), borderWidth: 0, pointRadius: 0, fill: false },
+                { label: "Historique", data: histValues, borderColor: "#94a3b8", backgroundColor: "#94a3b8", borderWidth: 1.6, pointRadius: 0, tension: .25 },
+                {
+                    label: "Prévision", borderColor: SD.colors.brand, backgroundColor: SD.colors.brand, borderWidth: 2.4, pointRadius: 2.5, tension: .25,
+                    data: pad([histValues[lastIdx]].concat(fc.map((f) => f.p50)), lastIdx),
+                },
+            ],
+        },
+        options: {
+            interaction: { mode: "index", intersect: false },
+            plugins: { legend: { labels: { filter: (item) => !item.text.startsWith("P") } } },
+            scales: { x: { grid: { display: false }, ticks: { maxTicksLimit: 10 } }, y: { beginAtZero: true, ticks: { precision: 0 } } },
+        },
     });
-
-    mapPoints.orders.forEach((order) => {
-        if (order.latitude && order.longitude) {
-            L.marker([order.latitude, order.longitude], { icon: orderIcon })
-                .addTo(map)
-                .bindPopup(`<strong>${order.reference}</strong><br>${order.customer_name}<br>${order.city}`);
-
-            bounds.push([order.latitude, order.longitude]);
-        }
-    });
-
-    if (bounds.length > 0) {
-        map.fitBounds(bounds, { padding: [30, 30] });
-    }
+})();
 </script>
-
 {% endblock %}

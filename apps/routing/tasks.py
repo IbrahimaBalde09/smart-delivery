@@ -6,5 +6,4 @@ from .services import run_optimization_job
 
 @shared_task
 def launch_optimization_job(job_id: int) -> None:
-    job = OptimizationJob.objects.get(pk=job_id)
-    run_optimization_job(job)
+    run_optimization_job(OptimizationJob.objects.select_related("depot").get(pk=job_id))

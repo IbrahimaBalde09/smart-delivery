@@ -1,0 +1,126 @@
+{% extends "base.html" %}
+{% load ui %}
+
+{% block title %}Nouvelle optimisation{% endblock %}
+{% block crumbs %}<div class="crumbs"><a href="{% url 'routing:optimization_job_list' %}">Tournées</a> / Nouvelle</div>{% endblock %}
+{% block page_title %}Nouvelle optimisation{% endblock %}
+{% block page_subtitle %}<p class="topbar-sub">OR-Tools calcule les tournées en respectant capacités, créneaux, horaires et coûts de la flotte.</p>{% endblock %}
+
+{% block content %}
+<form method="post" class="grid grid-main" novalidate>
+    {% csrf_token %}
+    <div class="card">
+        <div class="card-body stack" style="gap:20px">
+            {% if form.non_field_errors %}<div class="callout danger">{% icon "alert" %}<div>{{ form.non_field_errors|join:" " }}</div></div>{% endif %}
+
+            <div class="form-grid">
+                <div class="field {% if form.depot.errors %}has-error{% endif %}">
+                    <label for="{{ form.depot.id_for_label }}">Dépôt</label>
+                    {{ form.depot }}
+                    {% for e in form.depot.errors %}<span class="error">{{ e }}</span>{% endfor %}
+                </div>
+                <div class="field {% if form.delivery_date.errors %}has-error{% endif %}">
+                    <label for="{{ form.delivery_date.id_for_label }}">Date de livraison</label>
+                    {{ form.delivery_date }}
+                    {% for e in form.delivery_date.errors %}<span class="error">{{ e }}</span>{% endfor %}
+                </div>
+            </div>
+
+            <div class="field">
+                <label>Objectif d'optimisation</label>
+                <div class="choice-cards">
+                    {% for radio in form.objective %}
+                    <label>
+                        {{ radio.tag }}
+                        <span class="choice-card">
+                            {% if radio.data.value == "cost" %}
+                                <strong>{% icon "euro" "sm" %} Coût total</strong>
+                                <span>km × coût/km + temps chauffeur + coût fixe des véhicules. Utilise le moins de véhicules possible.</span>
+                            {% elif radio.data.value == "distance" %}
+                                <strong>{% icon "route" "sm" %} Distance</strong>
+                                <span>Minimise les kilomètres parcourus, donc le carburant et le CO₂.</span>
+                            {% else %}
+                                <strong>{% icon "layers" "sm" %} Équilibrage</strong>
+                                <span>Coût + pénalité sur la tournée la plus longue : journées homogènes entre chauffeurs.</span>
+                            {% endif %}
+                        </span>
+                    </label>
+                    {% endfor %}
+                </div>
+            </div>
+
+            <div class="form-grid">
+                <div class="field {% if form.time_limit_seconds.errors %}has-error{% endif %}">
+                    <label for="{{ form.time_limit_seconds.id_for_label }}">Temps de calcul maximal (secondes)</label>
+                    {{ form.time_limit_seconds }}
+                    <span class="help">Plus de temps = meilleure solution (métaheuristique Guided Local Search).</span>
+                    {% for e in form.time_limit_seconds.errors %}<span class="error">{{ e }}</span>{% endfor %}
+                </div>
+                <div class="field">
+                    <label for="{{ form.name.id_for_label }}">Nom</label>
+                    {{ form.name }}
+                    <span class="help">{{ form.name.help_text }}</span>
+                </div>
+            </div>
+        </div>
+        <div class="card-foot row-between">
+            <span class="muted" style="font-size:12.5px">{% icon "info" "sm" %} Le calcul tourne en arrière-plan : vous suivez sa progression en direct.</span>
+            <button class="btn btn-primary btn-lg" type="submit" id="submit">{% icon "play" %} Lancer l'optimisation</button>
+        </div>
+    </div>
+
+    <div class="card">
+        <div class="card-head"><div><h2>Charge à planifier</h2><p>Commandes en attente vs capacité de la flotte</p></div></div>
+        <div class="card-body stack" id="preview">
+            <div class="grid grid-2">
+                <div class="kpi" style="box-shadow:none"><div class="kpi-top">Commandes</div><div class="kpi-value" id="pv-orders">—</div></div>
+                <div class="kpi" style="box-shadow:none"><div class="kpi-top">Véhicules dispo.</div><div class="kpi-value" id="pv-vehicles">—</div></div>
+            </div>
+            <div>
+                <div class="row-between" style="font-size:12.5px;margin-bottom:6px"><span class="muted">Poids à livrer / capacité flotte</span><strong id="pv-ratio">—</strong></div>
+                <div class="bar" id="pv-bar"><span style="width:0%"></span></div>
+                <p class="muted" style="font-size:12px;margin-top:6px" id="pv-kg"></p>
+            </div>
+            <div id="pv-callout"></div>
+        </div>
+    </div>
+</form>
+
+{{ availability|json_script:"availability" }}
+{{ fleet|json_script:"fleet" }}
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+    const availability = SD.data("availability"), fleet = SD.data("fleet");
+    const depot = document.getElementById("id_depot"), day = document.getElementById("id_delivery_date");
+    const fmt = (n) => Math.round(n).toLocaleString("fr-FR");
+
+    function refresh() {
+        const a = (availability[depot.value] || {})[day.value] || { orders: 0, kg: 0 };
+        const f = fleet[depot.value] || { vehicles: 0, kg: 0 };
+        document.getElementById("pv-orders").textContent = a.orders;
+        document.getElementById("pv-vehicles").textContent = f.vehicles;
+        const ratio = f.kg ? a.kg / f.kg : 0;
+        document.getElementById("pv-ratio").textContent = Math.round(ratio * 100) + " %";
+        const bar = document.getElementById("pv-bar");
+        bar.className = "bar " + (ratio > 0.95 ? "red" : ratio > 0.8 ? "amber" : "green");
+        bar.firstElementChild.style.width = Math.min(100, ratio * 100) + "%";
+        document.getElementById("pv-kg").textContent = `${fmt(a.kg)} kg à livrer · ${fmt(f.kg)} kg de capacité`;
+
+        let callout = "";
+        if (!depot.value) callout = "";
+        else if (!a.orders) callout = '<div class="callout warn"><svg class="icon"><use href="#i-alert"></use></svg><div><strong>Rien à planifier</strong>Aucune commande en attente pour ce dépôt à cette date.</div></div>';
+        else if (!f.vehicles) callout = '<div class="callout danger"><svg class="icon"><use href="#i-alert"></use></svg><div><strong>Aucun véhicule</strong>Rendez au moins un véhicule disponible dans ce dépôt.</div></div>';
+        else if (ratio > 1) callout = '<div class="callout warn"><svg class="icon"><use href="#i-alert"></use></svg><div><strong>Capacité insuffisante</strong>Certaines commandes seront écartées (les moins prioritaires d\'abord).</div></div>';
+        else callout = '<div class="callout success"><svg class="icon"><use href="#i-check"></use></svg><div><strong>Prêt</strong>La flotte peut absorber la charge du jour.</div></div>';
+        document.getElementById("pv-callout").innerHTML = callout;
+        document.getElementById("submit").disabled = !a.orders || !f.vehicles;
+    }
+    depot.addEventListener("change", refresh);
+    day.addEventListener("change", refresh);
+    refresh();
+})();
+</script>
+{% endblock %}

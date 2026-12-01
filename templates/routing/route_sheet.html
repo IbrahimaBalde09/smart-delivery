@@ -1,0 +1,68 @@
+{% load static ui %}<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <title>Feuille de route · {{ route.vehicle.name }} · {{ job.delivery_date|date:"d/m/Y" }}</title>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="{% static 'css/styles.css' %}">
+    <style>
+        body { background: white; }
+        .sheet { max-width: 900px; margin: 0 auto; padding: 32px; }
+        .sheet header { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2px solid var(--text); padding-bottom: 14px; margin-bottom: 18px; }
+        .sheet .meta { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 22px; }
+        .sheet .meta div { border: 1px solid var(--border); border-radius: 10px; padding: 8px 12px; }
+        .sheet .meta span { display: block; font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+        .sheet .meta strong { font-size: 16px; }
+        .sheet table td { vertical-align: top; }
+        .sign { display: inline-block; width: 110px; border-bottom: 1px solid var(--border-strong); height: 26px; }
+        @media print { .sheet { padding: 0; } @page { margin: 14mm; } }
+    </style>
+</head>
+<body>
+<div class="sheet">
+    <div class="no-print row-between" style="margin-bottom:18px">
+        <a class="btn btn-sm" href="{% url 'routing:optimization_job_detail' job.pk %}">← Retour</a>
+        <button class="btn btn-primary btn-sm" onclick="window.print()">Imprimer</button>
+    </div>
+    <header>
+        <div>
+            <div class="muted" style="font-size:12px">FEUILLE DE ROUTE · TOURNÉE {{ route.sequence_number }}</div>
+            <h1 style="font-size:24px">{{ route.vehicle.name }}</h1>
+            <div class="muted">{{ route.vehicle.registration_number }} · {{ job.depot.name }}, {{ job.depot.address }}, {{ job.depot.city }}</div>
+        </div>
+        <div class="right">
+            <div style="font-size:18px;font-weight:700">{{ job.delivery_date|date:"l j F Y"|capfirst }}</div>
+            <div class="muted">Départ {{ route.start_time|time:"H:i" }} · retour {{ route.end_time|time:"H:i" }}</div>
+        </div>
+    </header>
+
+    <div class="meta">
+        <div><span>Arrêts</span><strong>{{ route.stops.all|length }}</strong></div>
+        <div><span>Distance</span><strong>{{ route.total_distance_km|fr_number:1 }} km</strong></div>
+        <div><span>Charge</span><strong>{{ route.total_load_kg|fr_number }} kg</strong></div>
+        <div><span>Durée</span><strong>{{ route.total_duration_minutes|duration }}</strong></div>
+    </div>
+
+    <table class="table">
+        <thead><tr><th>#</th><th>Heure</th><th>Client / adresse</th><th>Créneau</th><th class="right">Colis</th><th>Signature</th></tr></thead>
+        <tbody>
+        {% for stop in route.stops.all %}
+            <tr>
+                <td class="strong">{{ stop.stop_number }}</td>
+                <td class="strong num">{{ stop.estimated_arrival_time|time:"H:i" }}</td>
+                <td>
+                    <div class="strong">{{ stop.order.customer_name }}</div>
+                    <div>{{ stop.order.delivery_address }}, {{ stop.order.delivery_postal_code }} {{ stop.order.delivery_city }}</div>
+                    <div class="muted" style="font-size:12px">{{ stop.order.reference }}{% if stop.order.customer_phone %} · {{ stop.order.customer_phone }}{% endif %}{% if stop.order.notes %} · {{ stop.order.notes }}{% endif %}</div>
+                </td>
+                <td class="nowrap">{{ stop.order.time_window_label }}</td>
+                <td class="right nowrap">{{ stop.order.demand_kg|fr_number:1 }} kg<br><span class="muted">{{ stop.order.volume_m3|fr_number:2 }} m³</span></td>
+                <td><span class="sign"></span></td>
+            </tr>
+        {% endfor %}
+        </tbody>
+    </table>
+    <p class="muted" style="margin-top:18px;font-size:11.5px">Généré par Smart Delivery · optimisation #{{ job.pk }} · heures estimées hors aléas (heure P90 du retour : {{ route.return_p90|time:"H:i"|default:"—" }}).</p>
+</div>
+</body>
+</html>

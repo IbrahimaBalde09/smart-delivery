@@ -1,32 +1,37 @@
 {% extends "base.html" %}
+{% load ui %}
+
+{% block title %}Dépôts{% endblock %}
+{% block page_title %}Dépôts{% endblock %}
+{% block page_subtitle %}<p class="topbar-sub">Points de départ et de retour des tournées, avec leurs horaires d'ouverture.</p>{% endblock %}
+{% block actions %}<a class="btn btn-primary" href="{% url 'logistics:depot_create' %}">{% icon "plus" %} Nouveau dépôt</a>{% endblock %}
 
 {% block content %}
-<h2>Liste des dépôts</h2>
-
-<p><a class="btn" href="{% url 'logistics:depot_create' %}">Créer un dépôt</a></p>
-
-<table>
-    <thead>
-        <tr>
-            <th>Nom</th>
-            <th>Ville</th>
-            <th>Pays</th>
-            <th>Actif</th>
-        </tr>
-    </thead>
-    <tbody>
-        {% for depot in depots %}
-        <tr>
-            <td>{{ depot.name }}</td>
-            <td>{{ depot.city }}</td>
-            <td>{{ depot.country }}</td>
-            <td>{{ depot.is_active|yesno:"Oui,Non" }}</td>
-        </tr>
-        {% empty %}
-        <tr>
-            <td colspan="4">Aucun dépôt trouvé.</td>
-        </tr>
-        {% endfor %}
-    </tbody>
-</table>
+<section class="grid grid-3">
+{% for depot in depots %}
+    <div class="card depot-card">
+        <div class="row-between">
+            <div class="row">
+                <span class="kpi-icon">{% icon "warehouse" %}</span>
+                <div><h2>{{ depot.name }}</h2><p class="muted" style="font-size:12.5px">{{ depot.address }}, {{ depot.postal_code }} {{ depot.city }}</p></div>
+            </div>
+            {% if depot.is_active %}<span class="badge badge-green">Actif</span>{% else %}<span class="badge">Inactif</span>{% endif %}
+        </div>
+        <div class="stats">
+            <div class="stat"><strong>{{ depot.vehicle_count }}</strong><span>véhicules</span></div>
+            <div class="stat"><strong>{{ depot.pending_count }}</strong><span>à planifier</span></div>
+            <div class="stat"><strong>{{ depot.opening_time|time:"H\hi" }}</strong><span>→ {{ depot.closing_time|time:"H\hi" }}</span></div>
+        </div>
+        <div class="row-between">
+            <span class="muted mono" style="font-size:11.5px">{% if depot.is_geocoded %}{{ depot.latitude|floatformat:4 }}, {{ depot.longitude|floatformat:4 }}{% else %}<span style="color:var(--red)">non géocodé</span>{% endif %}</span>
+            <div class="row" style="gap:6px">
+                <a class="btn btn-sm" href="{% url 'logistics:vehicle_list' %}?depot={{ depot.pk }}">{% icon "truck" "sm" %} Flotte</a>
+                <a class="btn btn-sm" href="{% url 'logistics:depot_edit' depot.pk %}">{% icon "edit" "sm" %}</a>
+            </div>
+        </div>
+    </div>
+{% empty %}
+    <div class="card" style="grid-column:1/-1"><div class="empty">{% icon "warehouse" %}<h3>Aucun dépôt</h3><p>Créez un dépôt ou chargez la démo avec <code>python manage.py seed_demo</code>.</p></div></div>
+{% endfor %}
+</section>
 {% endblock %}

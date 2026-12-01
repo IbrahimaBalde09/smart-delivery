@@ -1,0 +1,311 @@
+{% extends "base.html" %}
+{% load ui l10n %}
+
+{% block title %}{{ job.name }}{% endblock %}
+{% block head_extra %}{% if job.status == "success" %}<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">{% endif %}{% endblock %}
+{% block crumbs %}<div class="crumbs"><a href="{% url 'routing:optimization_job_list' %}">Tournées</a> / #{{ job.pk }}</div>{% endblock %}
+{% block page_title %}{{ job.name }}{% endblock %}
+{% block page_subtitle %}
+<p class="topbar-sub row wrap" style="gap:8px">
+    <span class="badge badge-{{ job.status }}" id="status-badge">{{ job.get_status_display }}</span>
+    <span>{{ job.depot.name }}</span> · <span>{{ job.delivery_date|date:"l j F Y" }}</span> · <span>{{ job.get_objective_display }}</span>
+</p>
+{% endblock %}
+{% block actions %}
+    {% if job.status == "success" %}
+        <a class="btn" href="{% url 'routing:optimization_job_risk' job.pk %}">{% icon "dice" %} Analyse de risque</a>
+        <a class="btn" href="{% url 'routing:optimization_job_export_csv' job.pk %}">{% icon "download" %} CSV</a>
+    {% endif %}
+    {% if job.is_finished %}
+        <form class="inline" method="post" action="{% url 'routing:optimization_job_rerun' job.pk %}" data-confirm="Relancer l'optimisation ? Les commandes de ce plan seront replanifiées.">
+            {% csrf_token %}<button class="btn btn-primary" type="submit">{% icon "refresh" %} Relancer</button>
+        </form>
+    {% endif %}
+{% endblock %}
+
+{% block content %}
+
+{% if not job.is_finished %}
+{# ------------------------------------------------------------------ En cours #}
+<div class="card progress-card">
+    <div class="spinner"></div>
+    <h2>Optimisation en cours…</h2>
+    <p class="muted" id="progress-text" style="margin-top:6px">{{ job.progress_message|default:"En file d'attente" }}</p>
+    <div class="progress-steps" id="progress-steps">
+        <span data-key="Chargement">Données</span>
+        <span data-key="matrice">Matrice routière</span>
+        <span data-key="OR-Tools">OR-Tools</span>
+        <span data-key="Monte-Carlo">Monte-Carlo</span>
+        <span data-key="tracés">Tracés</span>
+        <span data-key="Enregistrement">Enregistrement</span>
+    </div>
+    <p class="faint" style="margin-top:18px;font-size:12px">Temps de calcul maximal : {{ job.time_limit_seconds }} s · la page se met à jour automatiquement</p>
+</div>
+
+{% elif job.status == "failed" %}
+{# ------------------------------------------------------------------- Échec #}
+<div class="callout danger">
+    {% icon "alert" %}
+    <div><strong>L'optimisation a échoué</strong>{{ job.error_message }}</div>
+</div>
+<div class="row">
+    <a class="btn" href="{% url 'logistics:order_list' %}?depot={{ job.depot_id }}&date={{ job.delivery_date|date:'Y-m-d' }}">{% icon "package" %} Voir les commandes</a>
+    <a class="btn" href="{% url 'logistics:vehicle_list' %}?depot={{ job.depot_id }}">{% icon "truck" %} Voir la flotte</a>
+</div>
+
+{% else %}
+{# ---------------------------------------------------------------- Résultat #}
+<section class="kpis">
+    <div class="kpi hero">
+        <div class="kpi-top">Coût total des tournées <span class="kpi-icon">{% icon "euro" %}</span></div>
+        <div class="kpi-value">{{ job.total_cost_eur|fr_number }}<small>€</small></div>
+        <div class="kpi-foot"><span class="delta">−{{ job.saved_cost_eur|fr_number }} €</span> vs {{ job.baseline_cost_eur|fr_number }} € en planification manuelle</div>
+    </div>
+    <div class="kpi">
+        <div class="kpi-top">Distance <span class="kpi-icon">{% icon "route" %}</span></div>
+        <div class="kpi-value">{{ job.total_distance_km|fr_number:1 }}<small>km</small></div>
+        <div class="kpi-foot"><span class="delta up">−{{ job.saved_percentage|fr_number:1 }} %</span> vs {{ job.baseline_distance_km|fr_number:1 }} km</div>
+    </div>
+    <div class="kpi">
+        <div class="kpi-top">Livraisons <span class="kpi-icon amber">{% icon "package" %}</span></div>
+        <div class="kpi-value">{{ job.total_assigned_orders }}{% if job.unassigned %}<small>/ {{ total_orders }}</small>{% endif %}</div>
+        <div class="kpi-foot">{% if job.unassigned %}<span class="delta down">{{ job.unassigned|length }} non planifiée(s)</span>{% else %}Toutes les commandes sont planifiées{% endif %}</div>
+    </div>
+    <div class="kpi">
+        <div class="kpi-top">Véhicules <span class="kpi-icon sky">{% icon "truck" %}</span></div>
+        <div class="kpi-value">{{ routes|length }}<small>/ {{ vehicles_available }}</small></div>
+        <div class="kpi-foot">Remplissage moyen {{ avg_utilization|fr_number:0 }} % · manuel : {{ job.baseline_vehicles }} véh.</div>
+    </div>
+    <div class="kpi">
+        <div class="kpi-top">Ponctualité prévue <span class="kpi-icon green">{% icon "shield" %}</span></div>
+        <div class="kpi-value">{{ job.on_time_rate|pct:1 }}</div>
+        <div class="kpi-foot">Simulation Monte-Carlo du trafic</div>
+    </div>
+    <div class="kpi">
+        <div class="kpi-top">CO₂ <span class="kpi-icon teal">{% icon "leaf" %}</span></div>
+        <div class="kpi-value">{{ job.total_co2_kg|fr_number:1 }}<small>kg</small></div>
+        <div class="kpi-foot">≈ {{ saved_co2|fr_number:1 }} kg évités · durée cumulée {{ job.total_duration_minutes|duration }}</div>
+    </div>
+</section>
+
+{% if job.unassigned %}
+<div class="callout warn">
+    {% icon "alert" %}
+    <div>
+        <strong>{{ job.unassigned|length }} commande(s) non planifiée(s)</strong>
+        <div class="tag-list" style="margin-top:6px">
+        {% for u in job.unassigned %}<span class="badge badge-amber plain" title="{{ u.reason }}">{{ u.reference }} · {{ u.reason }}</span>{% endfor %}
+        </div>
+    </div>
+</div>
+{% endif %}
+
+<section class="grid grid-main">
+    <div class="card">
+        <div class="card-head">
+            <div><h2>Carte des tournées</h2><p>Tracés routiers {% if job.matrix_source == "osrm" %}réels (OSRM){% else %}estimés{% endif %} · cliquez une tournée pour l'isoler</p></div>
+            <button class="btn btn-sm" type="button" id="show-all">{% icon "layers" "sm" %} Tout afficher</button>
+        </div>
+        <div class="card-body flush" style="margin-top:14px"><div id="map" class="map tall"></div></div>
+    </div>
+
+    <div class="card">
+        <div class="card-head"><div><h2>{{ routes|length }} tournée{{ routes|length|pluralize }}</h2><p>Survolez pour repérer, cliquez pour isoler</p></div></div>
+        <div class="card-body flush" style="margin-top:10px">
+            <div class="route-list" id="route-list">
+            {% for route in routes %}
+                <div class="route-item" data-route="{{ route.sequence_number }}">
+                    <span class="route-swatch" style="background:{{ route.color }}"></span>
+                    <div>
+                        <div class="title">{{ route.vehicle.name }}</div>
+                        <div class="meta">
+                            <span>{{ route.stops.all|length }} arrêts</span>
+                            <span>{{ route.total_distance_km|fr_number:1 }} km</span>
+                            <span>{{ route.start_time|time:"H:i" }} → {{ route.end_time|time:"H:i" }}</span>
+                        </div>
+                        <div class="row" style="margin-top:7px;gap:8px">
+                            <div class="bar {% if route.load_utilization > 0.95 %}amber{% endif %}" style="flex:1" title="Remplissage"><span style="width:{{ route.load_utilization|pct_int }}%;background:{{ route.color }}"></span></div>
+                            <span class="muted num" style="font-size:11.5px;width:34px">{{ route.load_utilization|pct }}</span>
+                        </div>
+                    </div>
+                    <div class="right">
+                        <div class="strong num">{{ route.total_cost_eur|fr_number }} €</div>
+                        <span class="prob" style="font-size:11.5px;color:var(--{{ route.on_time_rate|risk_class }})">{{ route.on_time_rate|pct }}</span>
+                    </div>
+                </div>
+            {% endfor %}
+            </div>
+        </div>
+    </div>
+</section>
+
+{% if timeline %}
+{% localize off %}
+<section class="card">
+    <div class="card-head"><div><h2>Planning de la journée</h2><p>Chaque bloc = un arrêt (temps de service) · hachures = attente avant ouverture du créneau · contour orange/rouge = risque de retard</p></div></div>
+    <div class="gantt" style="--hour-w: {{ timeline.hour_width }}%">
+        <div class="gantt-scale">
+            {% for h in timeline.hours %}<span style="left:calc({{ forloop.counter0 }} * {{ timeline.hour_width }}%)">{{ h }}h</span>{% endfor %}
+        </div>
+        {% for row in timeline.rows %}
+        <div class="gantt-row">
+            <div class="gantt-label"><span class="route-swatch" style="background:{{ row.route.color }}"></span>{{ row.route.vehicle.name }}</div>
+            <div class="gantt-track">
+                <div class="gantt-span" style="left:{{ row.left }}%;width:{{ row.width }}%;background:{{ row.route.color }}"></div>
+                {% for b in row.blocks %}
+                    <div class="gantt-block {% if b.kind == 'wait' %}wait{% else %}risk-{{ b.risk }}{% endif %}" title="{{ b.title }}"
+                         style="left:{{ b.left }}%;width:{{ b.width }}%;{% if b.kind == 'stop' %}background:{{ row.route.color }}{% endif %}"></div>
+                {% endfor %}
+            </div>
+        </div>
+        {% endfor %}
+    </div>
+</section>
+{% endlocalize %}
+{% endif %}
+
+<div class="section-title"><h2>Détail des tournées</h2></div>
+{% for route in routes %}
+<section class="card" id="route-{{ route.sequence_number }}">
+    <div class="card-head">
+        <div class="row">
+            <span class="route-swatch" style="background:{{ route.color }};width:14px;height:14px"></span>
+            <div>
+                <h2>Tournée {{ route.sequence_number }} · {{ route.vehicle.name }}</h2>
+                <p>{{ route.total_load_kg|fr_number }} kg / {{ route.vehicle.capacity_kg|fr_number }} kg · {{ route.total_volume_m3|fr_number:1 }} m³ · {{ route.total_duration_minutes|duration }} · retour P90 {{ route.return_p90|time:"H:i"|default:"—" }}</p>
+            </div>
+        </div>
+        <a class="btn btn-sm" href="{% url 'routing:route_sheet' job.pk route.sequence_number %}" target="_blank">{% icon "printer" "sm" %} Feuille de route</a>
+    </div>
+    <div class="card-body flush table-wrap" style="margin-top:12px">
+        <table class="table table-compact">
+            <thead><tr><th>#</th><th>Commande</th><th>Client · adresse</th><th>Créneau</th><th class="right">Arrivée</th><th class="right">Attente</th><th class="right">Poids</th><th class="right">Trajet</th><th>À l'heure</th></tr></thead>
+            <tbody>
+            <tr class="muted"><td>—</td><td colspan="3">Départ {{ job.depot.name }}</td><td class="right num">{{ route.start_time|time:"H:i" }}</td><td></td><td></td><td></td><td></td></tr>
+            {% for stop in route.stops.all %}
+                <tr>
+                    <td><span class="stop-marker" style="background:{{ route.color }};width:22px;height:22px;font-size:10.5px">{{ stop.stop_number }}</span></td>
+                    <td><a class="strong mono" href="{% url 'logistics:order_detail' stop.order_id %}">{{ stop.order.reference }}</a>{% if stop.order.priority > 1 %} <span class="badge prio-{{ stop.order.priority }} plain">{{ stop.order.get_priority_display }}</span>{% endif %}</td>
+                    <td><div class="strong">{{ stop.order.customer_name }}</div><div class="muted" style="font-size:12px">{{ stop.order.delivery_address }}, {{ stop.order.delivery_city }}</div></td>
+                    <td class="nowrap">{{ stop.order.time_window_label }}</td>
+                    <td class="right num strong">{{ stop.estimated_arrival_time|time:"H:i" }}</td>
+                    <td class="right num">{% if stop.wait_minutes %}{{ stop.wait_minutes }} min{% else %}<span class="faint">—</span>{% endif %}</td>
+                    <td class="right num">{{ stop.order.demand_kg|fr_number }} kg</td>
+                    <td class="right num">{{ stop.distance_from_previous_km|fr_number:1 }} km</td>
+                    <td><span class="prob"><span class="bar {{ stop.on_time_probability|risk_class }}"><span style="width:{{ stop.on_time_probability|pct_int }}%"></span></span>{{ stop.on_time_probability|pct }}</span></td>
+                </tr>
+            {% endfor %}
+            <tr class="muted"><td>—</td><td colspan="3">Retour au dépôt</td><td class="right num">{{ route.end_time|time:"H:i" }}</td><td></td><td></td><td></td><td></td></tr>
+            </tbody>
+        </table>
+    </div>
+</section>
+{% endfor %}
+
+<section class="grid grid-2">
+    <div class="card">
+        <div class="card-head"><h2>Moteur d'optimisation</h2></div>
+        <div class="card-body">
+            <dl class="dl">
+                <dt>Solveur</dt><dd>Google OR-Tools · CVRPTW</dd>
+                <dt>1ʳᵉ solution</dt><dd><code>{{ job.solver_stats.first_solution }}</code></dd>
+                <dt>Métaheuristique</dt><dd><code>{{ job.solver_stats.metaheuristic }}</code></dd>
+                <dt>Temps de calcul</dt><dd>{{ job.solver_stats.wall_time_s }} s solveur · {{ job.runtime_seconds }} s au total</dd>
+                <dt>Distances</dt><dd>{% if job.matrix_source == "osrm" %}Réseau routier réel (OSRM / OpenStreetMap){% else %}Estimation vol d'oiseau × facteur de détour{% endif %}</dd>
+                <dt>Contraintes</dt><dd>Poids, volume, arrêts max, créneaux clients, horaires chauffeurs et dépôt</dd>
+            </dl>
+        </div>
+    </div>
+    <div class="card">
+        <div class="card-head"><h2>Actions</h2></div>
+        <div class="card-body stack" style="gap:10px">
+            <p class="muted" style="font-size:13px">Remettre les commandes « à planifier » permet de les réintégrer dans une autre optimisation.</p>
+            <div class="row wrap">
+                <form class="inline" method="post" action="{% url 'routing:optimization_job_reset_orders' job.pk %}" data-confirm="Remettre les commandes de ce plan à planifier ?">
+                    {% csrf_token %}<button class="btn" type="submit">{% icon "refresh" %} Remettre à planifier</button>
+                </form>
+                <form class="inline" method="post" action="{% url 'routing:optimization_job_delete' job.pk %}" data-confirm="Supprimer cette optimisation ? Les commandes redeviendront à planifier.">
+                    {% csrf_token %}<button class="btn btn-danger" type="submit">{% icon "trash" %} Supprimer</button>
+                </form>
+            </div>
+        </div>
+    </div>
+</section>
+
+{{ map_data|json_script:"map-data" }}
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+{% if not job.is_finished %}
+<script>
+(function () {
+    const steps = Array.from(document.querySelectorAll("#progress-steps span"));
+    SD.pollJob("{% url 'routing:optimization_job_status' job.pk %}", (data) => {
+        document.getElementById("progress-text").textContent = data.progress || "En file d'attente";
+        const badge = document.getElementById("status-badge");
+        badge.textContent = data.status_label;
+        badge.className = "badge badge-" + data.status;
+        const current = steps.findIndex((s) => (data.progress || "").includes(s.dataset.key));
+        steps.forEach((s, i) => { s.className = current < 0 ? "" : i < current ? "done" : i === current ? "current" : ""; });
+        if (data.finished) window.location.reload();
+    });
+})();
+</script>
+{% elif job.status == "success" %}
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+(function () {
+    const data = SD.data("map-data");
+    const map = SD.map("map");
+    const depot = [data.depot.lat, data.depot.lon];
+    const layers = {};
+    const bounds = L.latLngBounds([depot]);
+
+    data.routes.forEach((route) => {
+        const group = L.featureGroup();
+        const line = route.geometry && route.geometry.length > 1 ? route.geometry : [depot].concat(route.stops.map((s) => [s.lat, s.lon]), [depot]);
+        L.polyline(line, { color: "#fff", weight: 8, opacity: .9 }).addTo(group);
+        L.polyline(line, { color: route.color, weight: 4.5, opacity: .95 }).addTo(group);
+        route.stops.forEach((s) => {
+            const risk = s.p == null ? "" : `<br>À l'heure : <strong>${Math.round(s.p * 100)} %</strong>`;
+            L.marker([s.lat, s.lon], { icon: SD.stopIcon(s.n, route.color) })
+                .bindPopup(`<div class="popup-title">${route.id}.${s.n} · ${SD.escape(s.ref)}</div>${SD.escape(s.client)}<br><span class="muted">${SD.escape(s.address)}</span><br>Arrivée <strong>${s.eta}</strong> · créneau ${SD.escape(s.window)}${risk}`)
+                .addTo(group);
+            bounds.extend([s.lat, s.lon]);
+        });
+        group.addTo(map);
+        layers[route.id] = group;
+    });
+    data.unassigned.forEach((u) => {
+        L.circleMarker([u.lat, u.lon], { radius: 7, color: "#dc2626", weight: 2, fillColor: "#fff", fillOpacity: 1, dashArray: "3 3" })
+            .bindPopup(`<div class="popup-title">${SD.escape(u.ref)}</div>Non planifiée`).addTo(map);
+    });
+    L.marker(depot, { icon: SD.depotIcon(), zIndexOffset: 1000 }).bindPopup(`<div class="popup-title">${SD.escape(data.depot.name)}</div>Dépôt`).addTo(map);
+    map.fitBounds(bounds, { padding: [30, 30] });
+
+    const items = document.querySelectorAll(".route-item[data-route]");
+    let focused = null;
+    function apply() {
+        Object.entries(layers).forEach(([id, layer]) => {
+            const on = focused === null || String(focused) === id;
+            layer.eachLayer((l) => {
+                if (l.setStyle) l.setStyle({ opacity: on ? (l.options.color === "#fff" ? .9 : .95) : .08 });
+                if (l.setOpacity) l.setOpacity(on ? 1 : .15);
+            });
+            if (on && focused !== null) layer.bringToFront();
+        });
+        items.forEach((el) => {
+            el.classList.toggle("focused", String(focused) === el.dataset.route);
+            el.classList.toggle("dimmed", focused !== null && String(focused) !== el.dataset.route);
+        });
+        if (focused !== null) map.fitBounds(layers[focused].getBounds().extend(depot), { padding: [40, 40] });
+    }
+    items.forEach((el) => {
+        el.addEventListener("click", () => { focused = String(focused) === el.dataset.route ? null : el.dataset.route; apply(); });
+    });
+    document.getElementById("show-all").addEventListener("click", () => { focused = null; apply(); map.fitBounds(bounds, { padding: [30, 30] }); });
+})();
+</script>
+{% endif %}
+{% endblock %}

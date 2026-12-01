@@ -1,429 +1,425 @@
 import csv
-from datetime import date, datetime, timedelta
+from datetime import date, timedelta
 
+from django.conf import settings
 from django.contrib import messages
-from django.http import HttpResponse
+from django.db.models import Avg, Count, Q, Sum
+from django.http import HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
+from django.utils.dateparse import parse_date
+from django.views.decorators.http import require_POST
 
 from apps.logistics.models import Depot, Order, Vehicle
 
+from .ai.forecasting import forecast
 from .forms import OptimizationLaunchForm
-from .models import OptimizationJob
-from .services import run_optimization_job
-from .utils import haversine_distance_km
+from .models import OptimizationJob, Route
+from .services import launch, reset_job_orders
+
+ROUTE_COLORS = [
+    "#4f46e5", "#0d9488", "#ea580c", "#db2777", "#2563eb",
+    "#65a30d", "#9333ea", "#0891b2", "#ca8a04", "#dc2626",
+]
 
 
-CO2_KG_PER_KM = 0.18
-COST_EUR_PER_KM = 1.25
+def route_color(index: int) -> str:
+    return ROUTE_COLORS[index % len(ROUTE_COLORS)]
 
+
+def _coords(obj, lat="latitude", lon="longitude"):
+    a, b = getattr(obj, lat), getattr(obj, lon)
+    return (float(a), float(b)) if a is not None and b is not None else None
+
+
+# ---------------------------------------------------------------------------
+# Tableau de bord
+# ---------------------------------------------------------------------------
 
 def dashboard_view(request):
-    jobs = OptimizationJob.objects.select_related("depot").order_by("-created_at")
-    recent_jobs = jobs[:10]
+    today = date.today()
+    since = today - timedelta(days=30)
+    recent_success = OptimizationJob.objects.filter(status=OptimizationJob.Status.SUCCESS, created_at__date__gte=since)
 
-    total_distance = sum(float(job.total_distance_km or 0) for job in jobs)
-    total_co2 = round(total_distance * CO2_KG_PER_KM, 2)
+    agg = recent_success.aggregate(
+        km=Sum("total_distance_km"),
+        baseline_km=Sum("baseline_distance_km"),
+        cost=Sum("total_cost_eur"),
+        baseline_cost=Sum("baseline_cost_eur"),
+        co2=Sum("total_co2_kg"),
+        on_time=Avg("on_time_rate"),
+        orders=Sum("total_assigned_orders"),
+    )
+    saved_km = max(0.0, float(agg["baseline_km"] or 0) - float(agg["km"] or 0))
+    saved_cost = max(0.0, float(agg["baseline_cost"] or 0) - float(agg["cost"] or 0))
+    utilization = Route.objects.filter(optimization_job__in=recent_success).aggregate(u=Avg("load_utilization"))["u"]
 
-    map_points = {
-        "depots": [
-            {
-                "name": depot.name,
-                "city": depot.city,
-                "latitude": float(depot.latitude) if depot.latitude else None,
-                "longitude": float(depot.longitude) if depot.longitude else None,
-            }
-            for depot in Depot.objects.all()
-        ],
-        "orders": [
-            {
-                "reference": order.reference,
-                "customer_name": order.customer_name,
-                "city": order.delivery_city,
-                "status": order.get_status_display(),
-                "latitude": float(order.latitude) if order.latitude else None,
-                "longitude": float(order.longitude) if order.longitude else None,
-            }
-            for order in Order.objects.exclude(latitude__isnull=True).exclude(longitude__isnull=True)[:200]
-        ],
-    }
-
-    context = {
-        "total_orders": Order.objects.count(),
-        "pending_orders": Order.objects.filter(status=Order.Status.PENDING).count(),
-        "deliveries_today": Order.objects.filter(delivery_date=date.today()).count(),
-        "total_jobs": jobs.count(),
-        "total_distance": round(total_distance, 2),
-        "total_co2": total_co2,
-        "total_depots": Depot.objects.filter(is_active=True).count(),
-        "total_vehicles": Vehicle.objects.filter(is_available=True).count(),
-        "recent_orders": Order.objects.order_by("-created_at")[:8],
-        "recent_jobs": recent_jobs,
-        "map_points": map_points,
-    }
-
-    return render(request, "dashboard.html", context)
-
-
-def calculate_naive_distance_km(job: OptimizationJob) -> float:
-    total_distance = 0
-
-    for route in job.routes.all():
-        for stop in route.stops.all():
-            order = stop.order
-
-            distance = haversine_distance_km(
-                float(job.depot.latitude),
-                float(job.depot.longitude),
-                float(order.latitude),
-                float(order.longitude),
-            )
-
-            total_distance += distance * 2
-
-    return round(total_distance, 2)
-
-
-def build_kpi_data(job: OptimizationJob) -> dict:
-    optimized_distance = float(job.total_distance_km or 0)
-    naive_distance = calculate_naive_distance_km(job)
-
-    saved_distance = max(0, naive_distance - optimized_distance)
-    saved_percentage = (saved_distance / naive_distance) * 100 if naive_distance > 0 else 0
-
-    total_duration = int(job.total_duration_minutes or 0)
-    total_orders = int(job.total_assigned_orders or 0)
-
-    return {
-        "optimized_distance_km": round(optimized_distance, 2),
-        "naive_distance_km": round(naive_distance, 2),
-        "saved_distance_km": round(saved_distance, 2),
-        "saved_percentage": round(saved_percentage, 2),
-        "total_duration_minutes": total_duration,
-        "total_orders": total_orders,
-        "estimated_co2_kg": round(optimized_distance * CO2_KG_PER_KM, 2),
-        "estimated_cost_eur": round(optimized_distance * COST_EUR_PER_KM, 2),
-        "saved_co2_kg": round(saved_distance * CO2_KG_PER_KM, 2),
-        "saved_cost_eur": round(saved_distance * COST_EUR_PER_KM, 2),
-        "co2_factor": CO2_KG_PER_KM,
-        "cost_factor": COST_EUR_PER_KM,
-    }
-
-
-def optimization_job_list_view(request):
-    jobs = OptimizationJob.objects.select_related("depot").all()
-    return render(request, "routing/optimization_job_list.html", {"jobs": jobs})
-
-
-def optimization_job_detail_view(request, pk):
-    job = get_object_or_404(
-        OptimizationJob.objects.prefetch_related(
-            "routes__stops__order",
-            "routes__vehicle",
-        ).select_related("depot"),
-        pk=pk,
+    today_orders = Order.objects.filter(delivery_date=today).exclude(status=Order.Status.CANCELLED)
+    depots = Depot.objects.filter(is_active=True).annotate(
+        pending_today=Count("orders", filter=Q(orders__delivery_date=today, orders__status=Order.Status.PENDING), distinct=True),
+        planned_today=Count("orders", filter=Q(orders__delivery_date=today, orders__status=Order.Status.PLANNED), distinct=True),
+        fleet=Count("vehicles", filter=Q(vehicles__is_available=True), distinct=True),
     )
 
     map_data = {
-        "depot": {
-            "name": job.depot.name,
-            "latitude": float(job.depot.latitude or 0),
-            "longitude": float(job.depot.longitude or 0),
-        },
-        "routes": [],
+        "depots": [
+            {"name": d.name, "lat": c[0], "lon": c[1], "pending": d.pending_today}
+            for d in depots if (c := _coords(d))
+        ],
+        "orders": [
+            {"ref": o.reference, "client": o.customer_name, "lat": c[0], "lon": c[1], "status": o.status, "kg": float(o.demand_kg)}
+            for o in today_orders.only("reference", "customer_name", "latitude", "longitude", "status", "demand_kg")
+            if (c := _coords(o))
+        ],
     }
 
-    for route in job.routes.all():
-        route_data = {
-            "vehicle": route.vehicle.name,
-            "sequence_number": route.sequence_number,
-            "distance_km": float(route.total_distance_km),
-            "duration_minutes": route.total_duration_minutes,
-            "load_kg": float(route.total_load_kg),
-            "stops": [],
-        }
+    demand = forecast(None)
+    chart = {"ready": demand["ready"], "history": demand.get("history", {}), "forecast": demand.get("forecast", [])}
 
-        for stop in route.stops.all():
-            route_data["stops"].append(
-                {
-                    "stop_number": stop.stop_number,
-                    "reference": stop.order.reference,
-                    "customer_name": stop.order.customer_name,
-                    "latitude": float(stop.order.latitude or 0),
-                    "longitude": float(stop.order.longitude or 0),
-                    "arrival": stop.estimated_arrival_time.strftime("%H:%M")
-                    if stop.estimated_arrival_time
-                    else "-",
-                    "departure": stop.estimated_departure_time.strftime("%H:%M")
-                    if stop.estimated_departure_time
-                    else "-",
-                }
-            )
+    context = {
+        "today": today,
+        "kpi": {
+            "pending_today": today_orders.filter(status=Order.Status.PENDING).count(),
+            "planned_today": today_orders.filter(status=Order.Status.PLANNED).count(),
+            "kg_today": float(today_orders.aggregate(s=Sum("demand_kg"))["s"] or 0),
+            "vehicles": Vehicle.objects.filter(is_available=True).count(),
+            "saved_km": round(saved_km, 1),
+            "saved_pct": round(100 * saved_km / float(agg["baseline_km"]), 1) if agg["baseline_km"] else 0,
+            "saved_cost": round(saved_cost),
+            "co2": float(agg["co2"] or 0),
+            "on_time": round(100 * agg["on_time"], 1) if agg["on_time"] is not None else None,
+            "utilization": round(100 * utilization, 1) if utilization is not None else None,
+            "orders_30d": agg["orders"] or 0,
+            "next_forecast": demand["forecast"][1] if demand.get("ready") else None,
+        },
+        "depots": depots,
+        "recent_jobs": OptimizationJob.objects.select_related("depot")[:6],
+        "map_data": map_data,
+        "chart": chart,
+    }
+    return render(request, "dashboard.html", context)
 
-        map_data["routes"].append(route_data)
 
+# ---------------------------------------------------------------------------
+# Optimisations
+# ---------------------------------------------------------------------------
+
+def optimization_job_list_view(request):
+    jobs = OptimizationJob.objects.select_related("depot").annotate(route_count=Count("routes"))
+    status = request.GET.get("status")
+    if status:
+        jobs = jobs.filter(status=status)
     return render(
         request,
-        "routing/optimization_job_detail.html",
+        "routing/job_list.html",
         {
-            "job": job,
-            "map_data": map_data,
-            "kpi_data": build_kpi_data(job),
+            "jobs": jobs[:100],
+            "statuses": OptimizationJob.Status.choices,
+            "selected_status": status,
+            "has_running": jobs.filter(status__in=["pending", "running"]).exists(),
         },
     )
 
 
 def optimization_job_create_view(request):
-    if request.method == "POST":
-        form = OptimizationLaunchForm(request.POST)
+    initial = {}
+    if request.GET.get("depot"):
+        initial["depot"] = request.GET["depot"]
+    if request.GET.get("date"):
+        initial["delivery_date"] = request.GET["date"]
+    form = OptimizationLaunchForm(request.POST or None, initial=initial)
+    if request.method == "POST" and form.is_valid():
+        job = form.save()
+        launch(job)
+        return redirect("routing:optimization_job_detail", pk=job.pk)
 
-        if form.is_valid():
-            job = OptimizationJob.objects.create(
-                name=form.cleaned_data["name"],
-                delivery_date=form.cleaned_data["delivery_date"],
-                depot=form.cleaned_data["depot"],
-            )
+    pending = (
+        Order.objects.filter(status=Order.Status.PENDING, delivery_date__gte=date.today())
+        .values("depot_id", "delivery_date")
+        .annotate(n=Count("id"), kg=Sum("demand_kg"))
+    )
+    availability = {}
+    for row in pending:
+        availability.setdefault(str(row["depot_id"]), {})[row["delivery_date"].isoformat()] = {
+            "orders": row["n"], "kg": float(row["kg"] or 0),
+        }
+    fleet = {
+        str(row["depot_id"]): {"vehicles": row["n"], "kg": float(row["kg"] or 0)}
+        for row in Vehicle.objects.filter(is_available=True).values("depot_id").annotate(n=Count("id"), kg=Sum("capacity_kg"))
+    }
+    return render(
+        request,
+        "routing/job_form.html",
+        {"form": form, "availability": availability, "fleet": fleet},
+    )
 
-            run_optimization_job(job)
 
-            messages.success(request, "Job d’optimisation exécuté avec succès.")
-            return redirect("routing:optimization_job_detail", pk=job.pk)
-    else:
-        form = OptimizationLaunchForm()
+def _timeline(routes):
+    """Positions (en %) des blocs du diagramme de Gantt."""
+    starts = [r.start_time for r in routes if r.start_time]
+    ends = [r.end_time for r in routes if r.end_time]
+    if not starts or not ends:
+        return None
+    first = min(t.hour for t in starts)
+    last = max(t.hour + (1 if t.minute else 0) for t in ends)
+    last = max(last, first + 1)
+    span = (last - first) * 60
+
+    def pct(t):
+        return round(100 * ((t.hour - first) * 60 + t.minute) / span, 2)
+
+    rows = []
+    for route in routes:
+        blocks = []
+        for stop in route.stops.all():
+            if not stop.estimated_arrival_time:
+                continue
+            left = pct(stop.estimated_arrival_time)
+            width = max(0.6, pct(stop.estimated_departure_time) - left) if stop.estimated_departure_time else 0.8
+            if stop.wait_minutes:
+                wait_width = round(100 * stop.wait_minutes / span, 2)
+                blocks.append({"kind": "wait", "left": round(left - wait_width, 2), "width": wait_width,
+                               "title": f"Attente {stop.wait_minutes} min avant {stop.order.reference}"})
+            blocks.append({
+                "kind": "stop", "left": left, "width": width, "risk": stop.risk_level,
+                "title": f"#{stop.stop_number} {stop.order.reference} · {stop.estimated_arrival_time:%H:%M}",
+            })
+        rows.append({
+            "route": route,
+            "left": pct(route.start_time) if route.start_time else 0,
+            "width": (pct(route.end_time) - pct(route.start_time)) if route.start_time and route.end_time else 0,
+            "blocks": blocks,
+        })
+    return {"rows": rows, "hours": list(range(first, last + 1)), "hour_width": round(100 / (last - first), 3)}
+
+
+def optimization_job_detail_view(request, pk):
+    job = get_object_or_404(
+        OptimizationJob.objects.select_related("depot").prefetch_related("routes__stops__order", "routes__vehicle"),
+        pk=pk,
+    )
+    routes = list(job.routes.all())
+    for index, route in enumerate(routes):
+        route.color = route_color(index)
+
+    depot_coords = _coords(job.depot) or (46.6, 2.4)
+    map_data = {
+        "depot": {"name": job.depot.name, "lat": depot_coords[0], "lon": depot_coords[1]},
+        "routes": [
+            {
+                "id": route.sequence_number,
+                "vehicle": route.vehicle.name,
+                "color": route.color,
+                "geometry": route.geometry,
+                "distance": float(route.total_distance_km),
+                "stops": [
+                    {
+                        "n": stop.stop_number,
+                        "ref": stop.order.reference,
+                        "client": stop.order.customer_name,
+                        "address": f"{stop.order.delivery_address}, {stop.order.delivery_city}",
+                        "lat": float(stop.order.latitude),
+                        "lon": float(stop.order.longitude),
+                        "eta": stop.estimated_arrival_time.strftime("%H:%M") if stop.estimated_arrival_time else "",
+                        "window": stop.order.time_window_label,
+                        "p": stop.on_time_probability,
+                    }
+                    for stop in route.stops.all()
+                    if stop.order.latitude is not None
+                ],
+            }
+            for route in routes
+        ],
+        "unassigned": [
+            {"ref": o.reference, "lat": float(o.latitude), "lon": float(o.longitude)}
+            for o in Order.objects.filter(pk__in=[u["id"] for u in job.unassigned], latitude__isnull=False)
+        ],
+    }
+
+    vehicles_available = Vehicle.objects.filter(depot=job.depot, is_available=True).count()
+    avg_util = sum(r.load_utilization for r in routes) / len(routes) if routes else 0
+    co2_factor = settings.ROUTING["CO2_KG_PER_KM"]
 
     return render(
         request,
-        "routing/optimization_job_form.html",
-        {"form": form, "title": "Lancer une optimisation"},
+        "routing/job_detail.html",
+        {
+            "job": job,
+            "routes": routes,
+            "map_data": map_data,
+            "timeline": _timeline(routes),
+            "vehicles_available": vehicles_available,
+            "avg_utilization": round(avg_util * 100, 1),
+            "saved_co2": round(job.saved_distance_km * co2_factor, 1),
+            "total_orders": job.total_assigned_orders + len(job.unassigned or []),
+        },
     )
 
 
-def optimization_job_reset_orders_view(request, pk):
+def optimization_job_status_view(request, pk):
+    job = get_object_or_404(OptimizationJob, pk=pk)
+    return JsonResponse(
+        {
+            "id": job.pk,
+            "status": job.status,
+            "status_label": job.get_status_display(),
+            "progress": job.progress_message,
+            "finished": job.is_finished,
+            "error": job.error_message,
+        }
+    )
+
+
+def optimization_job_risk_view(request, pk):
     job = get_object_or_404(
-        OptimizationJob.objects.prefetch_related("routes__stops__order"),
+        OptimizationJob.objects.select_related("depot").prefetch_related("routes__stops__order", "routes__vehicle"),
         pk=pk,
     )
-
-    order_ids = []
-
-    for route in job.routes.all():
+    routes = list(job.routes.all())
+    stops = []
+    for index, route in enumerate(routes):
+        route.color = route_color(index)
+        route.overtime = bool(route.return_p90 and route.return_p90 > route.vehicle.shift_end)
         for stop in route.stops.all():
-            order_ids.append(stop.order_id)
-
-    updated_count = Order.objects.filter(id__in=order_ids).update(
-        status=Order.Status.PENDING
+            stop.route_color = route.color
+            stop.route_number = route.sequence_number
+            stops.append(stop)
+    at_risk = sorted((s for s in stops if s.on_time_probability is not None and s.on_time_probability < 0.9),
+                     key=lambda s: s.on_time_probability)
+    chart = {
+        "labels": [r.vehicle.name for r in routes],
+        "on_time": [round((r.on_time_rate or 0) * 100, 1) for r in routes],
+        "colors": [r.color for r in routes],
+    }
+    return render(
+        request,
+        "routing/job_risk.html",
+        {
+            "job": job,
+            "routes": routes,
+            "at_risk": at_risk,
+            "chart": chart,
+            "runs": settings.ROUTING["MONTE_CARLO_RUNS"],
+        },
     )
 
-    messages.success(request, f"{updated_count} commande(s) remise(s) en attente.")
 
+def route_sheet_view(request, pk, number):
+    route = get_object_or_404(
+        Route.objects.select_related("vehicle", "optimization_job__depot").prefetch_related("stops__order"),
+        optimization_job_id=pk,
+        sequence_number=number,
+    )
+    return render(request, "routing/route_sheet.html", {"route": route, "job": route.optimization_job})
+
+
+@require_POST
+def optimization_job_reset_orders_view(request, pk):
+    job = get_object_or_404(OptimizationJob, pk=pk)
+    count = reset_job_orders(job)
+    messages.success(request, f"{count} commande(s) remise(s) à planifier.")
     return redirect("routing:optimization_job_detail", pk=job.pk)
 
 
+@require_POST
 def optimization_job_rerun_view(request, pk):
-    old_job = get_object_or_404(OptimizationJob, pk=pk)
-
-    new_job = OptimizationJob.objects.create(
-        name=f"Relance de {old_job.name}",
-        delivery_date=old_job.delivery_date,
-        depot=old_job.depot,
+    old = get_object_or_404(OptimizationJob, pk=pk)
+    reset_job_orders(old)
+    job = OptimizationJob.objects.create(
+        name=f"{old.name} (relance)",
+        delivery_date=old.delivery_date,
+        depot=old.depot,
+        objective=request.POST.get("objective") or old.objective,
+        time_limit_seconds=old.time_limit_seconds,
     )
+    launch(job)
+    return redirect("routing:optimization_job_detail", pk=job.pk)
 
-    run_optimization_job(new_job)
 
-    messages.success(request, "Nouvelle optimisation lancée.")
-
-    return redirect("routing:optimization_job_detail", pk=new_job.pk)
+@require_POST
+def optimization_job_delete_view(request, pk):
+    job = get_object_or_404(OptimizationJob, pk=pk)
+    reset_job_orders(job)
+    job.delete()
+    messages.success(request, "Optimisation supprimée, commandes remises à planifier.")
+    return redirect("routing:optimization_job_list")
 
 
 def optimization_job_export_csv_view(request, pk):
     job = get_object_or_404(
-        OptimizationJob.objects.prefetch_related(
-            "routes__stops__order",
-            "routes__vehicle",
-        ).select_related("depot"),
+        OptimizationJob.objects.select_related("depot").prefetch_related("routes__stops__order", "routes__vehicle"),
         pk=pk,
     )
-
     response = HttpResponse(content_type="text/csv; charset=utf-8")
-    response["Content-Disposition"] = (
-        f'attachment; filename="tournees_optimisation_{job.id}.csv"'
-    )
-
-    response.write("\ufeff")
-
+    response["Content-Disposition"] = f'attachment; filename="tournees_{job.depot.city}_{job.delivery_date}.csv"'
+    response.write("﻿")
     writer = csv.writer(response, delimiter=";")
-
-    writer.writerow(
-        [
-            "Job",
-            "Date de livraison",
-            "Dépôt",
-            "Véhicule",
-            "Route",
-            "Arrêt",
-            "Commande",
-            "Client",
-            "Ville",
-            "Arrivée estimée",
-            "Départ estimé",
-            "Distance route",
-            "Durée route",
-            "Charge route",
-        ]
-    )
-
+    writer.writerow([
+        "Tournée", "Véhicule", "Arrêt", "Commande", "Client", "Adresse", "Ville", "Créneau",
+        "Arrivée prévue", "Départ prévu", "Arrivée P90", "Proba. à l'heure", "Poids (kg)", "Charge après (kg)",
+        "Distance depuis précédent (km)",
+    ])
     for route in job.routes.all():
         for stop in route.stops.all():
-            writer.writerow(
-                [
-                    job.name,
-                    job.delivery_date,
-                    job.depot.name,
-                    route.vehicle.name,
-                    route.sequence_number,
-                    stop.stop_number,
-                    stop.order.reference,
-                    stop.order.customer_name,
-                    stop.order.delivery_city,
-                    stop.estimated_arrival_time.strftime("%H:%M")
-                    if stop.estimated_arrival_time
-                    else "",
-                    stop.estimated_departure_time.strftime("%H:%M")
-                    if stop.estimated_departure_time
-                    else "",
-                    route.total_distance_km,
-                    route.total_duration_minutes,
-                    route.total_load_kg,
-                ]
-            )
-
+            o = stop.order
+            writer.writerow([
+                route.sequence_number, route.vehicle.name, stop.stop_number, o.reference, o.customer_name,
+                o.delivery_address, o.delivery_city, o.time_window_label,
+                f"{stop.estimated_arrival_time:%H:%M}" if stop.estimated_arrival_time else "",
+                f"{stop.estimated_departure_time:%H:%M}" if stop.estimated_departure_time else "",
+                f"{stop.arrival_p90:%H:%M}" if stop.arrival_p90 else "",
+                f"{stop.on_time_probability:.0%}" if stop.on_time_probability is not None else "",
+                o.demand_kg, stop.load_after_kg, stop.distance_from_previous_km,
+            ])
     return response
 
 
-def add_minutes_to_time(value, minutes):
-    if value is None:
-        return "-"
-
-    base = datetime.combine(date.today(), value)
-    updated = base + timedelta(minutes=minutes)
-    return updated.time().strftime("%H:%M")
-
-
-def optimization_job_simulation_view(request, pk):
-    job = get_object_or_404(
-        OptimizationJob.objects.prefetch_related(
-            "routes__stops__order",
-            "routes__vehicle",
-        ).select_related("depot"),
-        pk=pk,
-    )
-
-    simulation_rows = []
-
-    for route in job.routes.all():
-        for stop in route.stops.all():
-            delay_minutes = (route.sequence_number * 3) + (stop.stop_number * 5)
-
-            planned_arrival = (
-                stop.estimated_arrival_time.strftime("%H:%M")
-                if stop.estimated_arrival_time
-                else "-"
-            )
-
-            new_arrival = add_minutes_to_time(
-                stop.estimated_arrival_time,
-                delay_minutes,
-            )
-
-            status = "En retard" if delay_minutes > 10 else "À l’heure"
-
-            simulation_rows.append(
-                {
-                    "route_number": route.sequence_number,
-                    "vehicle": route.vehicle.name,
-                    "stop_number": stop.stop_number,
-                    "reference": stop.order.reference,
-                    "customer": stop.order.customer_name,
-                    "planned_arrival": planned_arrival,
-                    "delay_minutes": delay_minutes,
-                    "new_arrival": new_arrival,
-                    "status": status,
-                }
-            )
-
-    return render(
-        request,
-        "routing/simulation.html",
-        {
-            "job": job,
-            "simulation_rows": simulation_rows,
-        },
-    )
-
-
 def multi_depot_optimization_view(request):
-    today = date.today().isoformat()
-    results = []
+    target = parse_date(request.POST.get("delivery_date") or request.GET.get("date") or "") or date.today()
+    depots = Depot.objects.filter(is_active=True).annotate(
+        pending=Count("orders", filter=Q(orders__delivery_date=target, orders__status=Order.Status.PENDING), distinct=True),
+        fleet=Count("vehicles", filter=Q(vehicles__is_available=True), distinct=True),
+    )
 
     if request.method == "POST":
-        delivery_date_raw = request.POST.get("delivery_date")
-        target_date = date.fromisoformat(delivery_date_raw)
-
-        depots = Depot.objects.filter(is_active=True).order_by("city")
-
+        objective = request.POST.get("objective") or OptimizationJob.Objective.COST
+        launched = 0
         for depot in depots:
-            has_orders = Order.objects.filter(
-                depot=depot,
-                delivery_date=target_date,
-                status=Order.Status.PENDING,
-                latitude__isnull=False,
-                longitude__isnull=False,
-            ).exists()
-
-            has_vehicles = Vehicle.objects.filter(
-                depot=depot,
-                is_available=True,
-            ).exists()
-
-            if not has_orders or not has_vehicles:
-                continue
-
-            job = OptimizationJob.objects.create(
-                name=f"Optimisation multi-dépôts - {depot.city}",
-                delivery_date=target_date,
-                depot=depot,
-            )
-
-            run_optimization_job(job)
-
-            results.append(
-                {
-                    "depot": depot,
-                    "job": job,
-                }
-            )
-
-        messages.success(
-            request,
-            f"{len(results)} optimisation(s) multi-dépôts lancée(s).",
-        )
+            if depot.pending and depot.fleet:
+                job = OptimizationJob.objects.create(
+                    name=f"{depot.city} · {target:%d/%m/%Y} · multi-dépôts",
+                    delivery_date=target,
+                    depot=depot,
+                    objective=objective,
+                    time_limit_seconds=settings.ROUTING["DEFAULT_TIME_LIMIT_S"],
+                )
+                launch(job)
+                launched += 1
+        if launched:
+            messages.success(request, f"{launched} optimisation(s) lancée(s) en parallèle.")
+        else:
+            messages.warning(request, "Aucun dépôt n'a à la fois des commandes à planifier et des véhicules disponibles.")
+        return redirect("routing:optimization_job_list")
 
     return render(
         request,
-        "routing/multi_depot_optimization.html",
-        {
-            "today": today,
-            "results": results,
-        },
+        "routing/multi_depot.html",
+        {"depots": depots, "target": target, "objectives": OptimizationJob.Objective.choices},
     )
 
 
+# ---------------------------------------------------------------------------
+# IA : prévision de la demande
+# ---------------------------------------------------------------------------
+
 def demand_prediction_view(request):
-    return render(request, "routing/demand_prediction.html")
+    depots = Depot.objects.filter(is_active=True)
+    depot = None
+    if request.GET.get("depot"):
+        depot = get_object_or_404(Depot, pk=request.GET["depot"])
+    result = forecast(depot)
+    return render(
+        request,
+        "routing/prediction.html",
+        {"depots": depots, "depot": depot, "result": result},
+    )
 
-
-def api_jobs_list(request):
-    return HttpResponse("API jobs")
-
-
-def api_job_detail(request, pk):
-    return HttpResponse(f"API job {pk}")

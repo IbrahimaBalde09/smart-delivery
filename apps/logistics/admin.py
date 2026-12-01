@@ -18,6 +18,7 @@ class VehicleAdmin(admin.ModelAdmin):
         "capacity_kg",
         "capacity_volume_m3",
         "max_stops",
+        "kind",
         "depot",
         "is_available",
     )

@@ -1,6 +1,0 @@
-reference,customer_name,customer_phone,delivery_address,delivery_city,delivery_postal_code,delivery_country,latitude,longitude,demand_kg,volume_m3,service_time_minutes,delivery_date,time_window_start,time_window_end,depot_id
-CMD-101,Client Alpha,0600000001,12 Rue Lafayette,Paris,75009,France,48.8758,2.3370,120,1.5,10,2026-04-24,08:00,18:00,1
-CMD-102,Client Beta,0600000002,8 Rue Oberkampf,Paris,75011,France,48.8635,2.3708,180,2.0,10,2026-04-24,08:00,18:00,1
-CMD-103,Client Gamma,0600000003,20 Avenue de Clichy,Paris,75017,France,48.8842,2.3265,90,1.0,8,2026-04-24,09:00,17:00,1
-CMD-104,Client Delta,0600000004,15 Rue de Tolbiac,Paris,75013,France,48.8269,2.3560,240,2.5,15,2026-04-24,08:30,16:30,1
-CMD-105,Client Epsilon,0600000005,4 Rue de Rivoli,Paris,75004,France,48.8566,2.3522,130,1.8,10,2026-04-24,08:00,18:00,1

@@ -1,0 +1,4 @@
+reference,customer_name,customer_phone,delivery_address,delivery_city,delivery_postal_code,delivery_country,latitude,longitude,demand_kg,volume_m3,service_time_minutes,delivery_date,time_window_start,time_window_end,depot_id
+IMP-001,Boulangerie Exemple,06 00 00 00 01,12 Rue de la République,Lyon,69002,France,,,45,0.30,8,2026-12-02,08:00,12:00,1
+IMP-002,Pharmacie Exemple,06 00 00 00 02,20 Cours Lafayette,Lyon,69003,France,,,120,0.80,10,2026-12-02,,,1
+IMP-003,Fleuriste Exemple,06 00 00 00 03,5 Place Bellecour,Lyon,69002,France,45.757800,4.832000,30,0.40,5,2026-12-02,13:30,17:30,1

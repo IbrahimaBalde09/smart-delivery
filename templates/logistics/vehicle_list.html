@@ -1,38 +1,50 @@
 {% extends "base.html" %}
+{% load ui %}
+
+{% block title %}Flotte{% endblock %}
+{% block page_title %}Flotte{% endblock %}
+{% block page_subtitle %}<p class="topbar-sub">{{ available_count }} véhicule(s) disponible(s) · {{ total_kg|fr_number }} kg et {{ total_m3|fr_number }} m³ de capacité</p>{% endblock %}
+{% block actions %}<a class="btn btn-primary" href="{% url 'logistics:vehicle_create' %}">{% icon "plus" %} Nouveau véhicule</a>{% endblock %}
 
 {% block content %}
-<h2>Liste des véhicules</h2>
-
-<p><a class="btn" href="{% url 'logistics:vehicle_create' %}">Créer un véhicule</a></p>
-
-<table>
-    <thead>
-        <tr>
-            <th>Nom</th>
-            <th>Immatriculation</th>
-            <th>Capacité (kg)</th>
-            <th>Volume (m³)</th>
-            <th>Max stops</th>
-            <th>Dépôt</th>
-            <th>Disponible</th>
-        </tr>
-    </thead>
-    <tbody>
-        {% for vehicle in vehicles %}
-        <tr>
-            <td>{{ vehicle.name }}</td>
-            <td>{{ vehicle.registration_number }}</td>
-            <td>{{ vehicle.capacity_kg }}</td>
-            <td>{{ vehicle.capacity_volume_m3 }}</td>
-            <td>{{ vehicle.max_stops }}</td>
-            <td>{{ vehicle.depot.name }}</td>
-            <td>{{ vehicle.is_available|yesno:"Oui,Non" }}</td>
-        </tr>
-        {% empty %}
-        <tr>
-            <td colspan="7">Aucun véhicule trouvé.</td>
-        </tr>
-        {% endfor %}
-    </tbody>
-</table>
+<div class="card">
+    <div class="card-body" style="padding-bottom:14px">
+        <form class="filters" method="get">
+            <select class="input" name="depot" onchange="this.form.submit()">
+                <option value="">Tous les dépôts</option>
+                {% for d in depots %}<option value="{{ d.pk }}" {% if selected_depot == d.pk|stringformat:"s" %}selected{% endif %}>{{ d.name }}</option>{% endfor %}
+            </select>
+        </form>
+    </div>
+    <div class="table-wrap">
+        <table class="table">
+            <thead><tr><th>Véhicule</th><th>Type</th><th>Dépôt</th><th class="right">Capacité</th><th class="right">Arrêts max</th><th>Service</th><th class="right">Coûts</th><th class="right">CO₂</th><th>Disponibilité</th><th></th></tr></thead>
+            <tbody>
+            {% for v in vehicles %}
+                <tr {% if not v.is_available %}style="opacity:.6"{% endif %}>
+                    <td><span class="strong">{{ v.name }}</span><div class="muted mono">{{ v.registration_number }}</div></td>
+                    <td><span class="badge {% if v.kind == 'ev' or v.kind == 'bike' %}badge-teal{% endif %} plain">{{ v.get_kind_display }}</span></td>
+                    <td>{{ v.depot.name }}</td>
+                    <td class="right num">{{ v.capacity_kg|fr_number }} kg<div class="muted">{{ v.capacity_volume_m3|fr_number:1 }} m³</div></td>
+                    <td class="right num">{{ v.max_stops }}</td>
+                    <td class="num nowrap">{{ v.shift_start|time:"H:i" }} – {{ v.shift_end|time:"H:i" }}</td>
+                    <td class="right num nowrap">{{ v.cost_per_km|fr_number:2 }} €/km<div class="muted">+ {{ v.fixed_cost|fr_number }} €/jour</div></td>
+                    <td class="right num">{% if v.co2_g_per_km %}{{ v.co2_g_per_km }} g/km{% else %}<span class="badge badge-teal plain">0</span>{% endif %}</td>
+                    <td>
+                        <form class="inline" method="post" action="{% url 'logistics:vehicle_toggle' v.pk %}">
+                            {% csrf_token %}<input type="hidden" name="next" value="{{ request.get_full_path }}">
+                            <button class="btn btn-sm {% if v.is_available %}btn-ghost{% endif %}" type="submit" title="Changer la disponibilité">
+                                {% if v.is_available %}<span class="badge badge-green">Disponible</span>{% else %}<span class="badge badge-red">Indisponible</span>{% endif %}
+                            </button>
+                        </form>
+                    </td>
+                    <td class="right"><a class="btn btn-sm btn-ghost" href="{% url 'logistics:vehicle_edit' v.pk %}">{% icon "edit" "sm" %}</a></td>
+                </tr>
+            {% empty %}
+                <tr><td colspan="10"><div class="empty">{% icon "truck" %}<h3>Aucun véhicule</h3></div></td></tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
 {% endblock %}

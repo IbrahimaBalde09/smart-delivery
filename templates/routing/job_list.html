@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+{% load ui %}
+
+{% block title %}Tournées{% endblock %}
+{% block page_title %}Tournées optimisées{% endblock %}
+{% block page_subtitle %}<p class="topbar-sub">Historique des optimisations et gains obtenus face à une planification manuelle.</p>{% endblock %}
+{% block actions %}
+    <a class="btn" href="{% url 'routing:multi_depot_optimization' %}">{% icon "layers" %} Multi-dépôts</a>
+    <a class="btn btn-primary" href="{% url 'routing:optimization_job_create' %}">{% icon "zap" %} Nouvelle optimisation</a>
+{% endblock %}
+
+{% block content %}
+<div class="card">
+    <div class="card-body" style="padding-bottom:14px">
+        <div class="filters">
+            <a class="btn btn-sm {% if not selected_status %}btn-primary{% endif %}" href="?">Toutes</a>
+            {% for value, label in statuses %}
+                <a class="btn btn-sm {% if selected_status == value %}btn-primary{% endif %}" href="?status={{ value }}">{{ label }}</a>
+            {% endfor %}
+        </div>
+    </div>
+    <div class="table-wrap">
+        <table class="table">
+            <thead>
+            <tr>
+                <th>Optimisation</th><th>Dépôt</th><th>Date</th><th>Statut</th>
+                <th class="right">Livraisons</th><th class="right">Véh.</th><th class="right">Distance</th><th class="right">Coût</th><th class="right">Gain km</th><th class="right">À l'heure</th><th></th>
+            </tr>
+            </thead>
+            <tbody>
+            {% for job in jobs %}
+                <tr>
+                    <td><a class="strong" href="{% url 'routing:optimization_job_detail' job.pk %}">{{ job.name }}</a><div class="muted" style="font-size:12px">#{{ job.pk }} · {{ job.get_objective_display }} · {{ job.created_at|date:"d/m H:i" }}</div></td>
+                    <td>{{ job.depot.name }}</td>
+                    <td class="nowrap">{{ job.delivery_date|date:"D d/m" }}</td>
+                    <td><span class="badge badge-{{ job.status }}" {% if job.error_message %}title="{{ job.error_message }}"{% endif %}>{{ job.get_status_display }}</span></td>
+                    {% if job.status == "success" %}
+                        <td class="right num">{{ job.total_assigned_orders }}{% if job.unassigned %} <span class="badge badge-amber plain" title="non planifiées">+{{ job.unassigned|length }}</span>{% endif %}</td>
+                        <td class="right num">{{ job.route_count }}</td>
+                        <td class="right num">{{ job.total_distance_km|fr_number:1 }} km</td>
+                        <td class="right num">{{ job.total_cost_eur|fr_number }} €</td>
+                        <td class="right num"><span class="delta up">−{{ job.saved_percentage|fr_number:1 }} %</span></td>
+                        <td class="right num">{{ job.on_time_rate|pct }}</td>
+                    {% else %}
+                        <td colspan="6" class="muted" style="font-size:12.5px">{% if job.status == "failed" %}{{ job.error_message|truncatechars:80 }}{% else %}{{ job.progress_message|default:"En attente…" }}{% endif %}</td>
+                    {% endif %}
+                    <td class="right"><a class="btn btn-sm btn-ghost" href="{% url 'routing:optimization_job_detail' job.pk %}">{% icon "arrow-right" "sm" %}</a></td>
+                </tr>
+            {% empty %}
+                <tr><td colspan="11"><div class="empty">{% icon "route" %}<h3>Aucune optimisation</h3><p>Lancez votre première optimisation de tournées.</p><p style="margin-top:12px"><a class="btn btn-primary" href="{% url 'routing:optimization_job_create' %}">{% icon "zap" %} Nouvelle optimisation</a></p></div></td></tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+{% if has_running %}<script>setTimeout(() => window.location.reload(), 2500);</script>{% endif %}
+{% endblock %}

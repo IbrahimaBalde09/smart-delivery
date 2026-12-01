@@ -1,277 +1,248 @@
 import csv
 from datetime import datetime
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from io import TextIOWrapper
 
 from django.contrib import messages
+from django.core.paginator import Paginator
+from django.db.models import Count, Q, Sum
 from django.shortcuts import get_object_or_404, redirect, render
-
-from apps.routing.models import OptimizationJob
-from apps.routing.views import build_kpi_data
+from django.utils.dateparse import parse_date
+from django.views.decorators.http import require_POST
 
 from .forms import DepotForm, OrderCSVImportForm, OrderForm, VehicleForm
 from .geocoding import geocode_address
 from .models import Depot, Order, Vehicle
 
 
-def dashboard_view(request):
-    jobs = OptimizationJob.objects.prefetch_related(
-        "routes__stops__order",
-        "routes__vehicle",
-    ).select_related("depot")
+def _geocode(obj, address, postal_code, city, country):
+    if obj.latitude is not None and obj.longitude is not None:
+        return True
+    obj.latitude, obj.longitude = geocode_address(address, postal_code, city, country)
+    return obj.latitude is not None
 
-    successful_jobs = jobs.filter(status=OptimizationJob.Status.SUCCESS)
 
-    total_jobs = jobs.count()
-    total_successful_jobs = successful_jobs.count()
-    total_distance = 0
-    total_orders = 0
-    total_saved_co2 = 0
-    total_saved_cost = 0
+def _form_page(request, form, title, subtitle, back_url, obj=None):
+    return render(
+        request,
+        "form_page.html",
+        {"form": form, "title": title, "subtitle": subtitle, "back_url": back_url, "object": obj},
+    )
 
-    for job in successful_jobs:
-        kpi = build_kpi_data(job)
-        total_distance += kpi["optimized_distance_km"]
-        total_orders += kpi["total_orders"]
-        total_saved_co2 += kpi["saved_co2_kg"]
-        total_saved_cost += kpi["saved_cost_eur"]
 
-    recent_jobs = jobs.order_by("-created_at")[:5]
-    heatmap_points = []
-
-    for order in Order.objects.exclude(latitude__isnull=True).exclude(longitude__isnull=True):
-        heatmap_points.append(
-            [
-                float(order.latitude),
-                float(order.longitude),
-                0.7,
-            ]
-        )
-
-    context = {
-        "depot_count": Depot.objects.count(),
-        "vehicle_count": Vehicle.objects.count(),
-        "order_count": Order.objects.count(),
-        "pending_order_count": Order.objects.filter(status=Order.Status.PENDING).count(),
-        "total_jobs": total_jobs,
-        "total_successful_jobs": total_successful_jobs,
-        "total_distance": round(total_distance, 2),
-        "total_orders": total_orders,
-        "total_saved_co2": round(total_saved_co2, 2),
-        "total_saved_cost": round(total_saved_cost, 2),
-        "recent_jobs": recent_jobs,
-        "heatmap_points": heatmap_points,
-    }
-
-    return render(request, "logistics/dashboard.html", context)
-
+# ---------------------------------------------------------------------------
+# Dépôts
+# ---------------------------------------------------------------------------
 
 def depot_list_view(request):
-    depots = Depot.objects.all()
+    depots = Depot.objects.annotate(
+        vehicle_count=Count("vehicles", distinct=True),
+        pending_count=Count("orders", filter=Q(orders__status=Order.Status.PENDING), distinct=True),
+    )
     return render(request, "logistics/depot_list.html", {"depots": depots})
 
 
-def depot_create_view(request):
-    if request.method == "POST":
-        form = DepotForm(request.POST)
+def depot_form_view(request, pk=None):
+    depot = get_object_or_404(Depot, pk=pk) if pk else None
+    form = DepotForm(request.POST or None, instance=depot)
+    if request.method == "POST" and form.is_valid():
+        depot = form.save(commit=False)
+        ok = _geocode(depot, depot.address, depot.postal_code, depot.city, depot.country)
+        depot.save()
+        if ok:
+            messages.success(request, f"Dépôt « {depot.name} » enregistré.")
+        else:
+            messages.warning(request, "Dépôt enregistré, mais le géocodage a échoué : renseignez latitude et longitude.")
+        return redirect("logistics:depot_list")
+    title = f"Modifier {depot.name}" if depot else "Nouveau dépôt"
+    return _form_page(request, form, title, "Point de départ et de retour des tournées.", "logistics:depot_list", depot)
 
-        if form.is_valid():
-            depot = form.save(commit=False)
 
-            if depot.latitude is None or depot.longitude is None:
-                latitude, longitude = geocode_address(
-                    address=depot.address,
-                    postal_code=depot.postal_code,
-                    city=depot.city,
-                    country=depot.country,
-                )
-
-                depot.latitude = latitude
-                depot.longitude = longitude
-
-            depot.save()
-
-            if depot.latitude and depot.longitude:
-                messages.success(request, "Dépôt créé avec géocodage automatique.")
-            else:
-                messages.warning(
-                    request,
-                    "Dépôt créé, mais le géocodage automatique a échoué. "
-                    "Ajoute latitude et longitude manuellement.",
-                )
-
-            return redirect("logistics:depot_list")
-    else:
-        form = DepotForm()
-
-    return render(
-        request,
-        "logistics/depot_form.html",
-        {"form": form, "title": "Créer un dépôt"},
-    )
-
+# ---------------------------------------------------------------------------
+# Véhicules
+# ---------------------------------------------------------------------------
 
 def vehicle_list_view(request):
-    vehicles = Vehicle.objects.select_related("depot").all()
-    return render(request, "logistics/vehicle_list.html", {"vehicles": vehicles})
-
-
-def vehicle_create_view(request):
-    if request.method == "POST":
-        form = VehicleForm(request.POST)
-
-        if form.is_valid():
-            form.save()
-            messages.success(request, "Véhicule créé avec succès.")
-            return redirect("logistics:vehicle_list")
-    else:
-        form = VehicleForm()
-
+    vehicles = Vehicle.objects.select_related("depot")
+    depot_id = request.GET.get("depot")
+    if depot_id:
+        vehicles = vehicles.filter(depot_id=depot_id)
+    totals = vehicles.filter(is_available=True).aggregate(kg=Sum("capacity_kg"), m3=Sum("capacity_volume_m3"))
     return render(
         request,
-        "logistics/vehicle_form.html",
-        {"form": form, "title": "Créer un véhicule"},
+        "logistics/vehicle_list.html",
+        {
+            "vehicles": vehicles,
+            "depots": Depot.objects.all(),
+            "selected_depot": depot_id,
+            "available_count": vehicles.filter(is_available=True).count(),
+            "total_kg": totals["kg"] or 0,
+            "total_m3": totals["m3"] or 0,
+        },
     )
 
 
+def vehicle_form_view(request, pk=None):
+    vehicle = get_object_or_404(Vehicle, pk=pk) if pk else None
+    form = VehicleForm(request.POST or None, instance=vehicle)
+    if request.method == "POST" and form.is_valid():
+        vehicle = form.save()
+        messages.success(request, f"Véhicule « {vehicle.name} » enregistré.")
+        return redirect("logistics:vehicle_list")
+    title = f"Modifier {vehicle.name}" if vehicle else "Nouveau véhicule"
+    return _form_page(request, form, title, "Capacités, horaires et coûts utilisés par l'optimiseur.", "logistics:vehicle_list", vehicle)
+
+
+@require_POST
+def vehicle_toggle_view(request, pk):
+    vehicle = get_object_or_404(Vehicle, pk=pk)
+    vehicle.is_available = not vehicle.is_available
+    vehicle.save(update_fields=["is_available"])
+    state = "disponible" if vehicle.is_available else "indisponible"
+    messages.success(request, f"{vehicle.name} est maintenant {state}.")
+    return redirect(request.POST.get("next") or "logistics:vehicle_list")
+
+
+# ---------------------------------------------------------------------------
+# Commandes
+# ---------------------------------------------------------------------------
+
 def order_list_view(request):
-    orders = Order.objects.select_related("depot").all()
-    return render(request, "logistics/order_list.html", {"orders": orders})
+    orders = Order.objects.select_related("depot")
+    q = request.GET.get("q", "").strip()
+    status = request.GET.get("status", "")
+    depot_id = request.GET.get("depot", "")
+    day = parse_date(request.GET.get("date", "") or "")
+
+    if q:
+        orders = orders.filter(
+            Q(reference__icontains=q) | Q(customer_name__icontains=q) | Q(delivery_city__icontains=q)
+            | Q(delivery_address__icontains=q)
+        )
+    if status:
+        orders = orders.filter(status=status)
+    if depot_id:
+        orders = orders.filter(depot_id=depot_id)
+    if day:
+        orders = orders.filter(delivery_date=day)
+    else:
+        orders = orders.order_by("-delivery_date", "reference")
+
+    page = Paginator(orders, 25).get_page(request.GET.get("page"))
+    params = request.GET.copy()
+    params.pop("page", None)
+
+    return render(
+        request,
+        "logistics/order_list.html",
+        {
+            "page": page,
+            "total": page.paginator.count,
+            "statuses": Order.Status.choices,
+            "depots": Depot.objects.all(),
+            "filters": {"q": q, "status": status, "depot": depot_id, "date": day.isoformat() if day else ""},
+            "querystring": params.urlencode(),
+        },
+    )
 
 
 def order_detail_view(request, pk):
-    order = get_object_or_404(Order, pk=pk)
-    return render(request, "logistics/order_detail.html", {"order": order})
+    order = get_object_or_404(Order.objects.select_related("depot"), pk=pk)
+    stops = order.route_stops.select_related("route__vehicle", "route__optimization_job").order_by("-route__created_at")
+    return render(request, "logistics/order_detail.html", {"order": order, "stops": stops})
 
 
-def order_create_view(request):
-    if request.method == "POST":
-        form = OrderForm(request.POST)
+def order_form_view(request, pk=None):
+    order = get_object_or_404(Order, pk=pk) if pk else None
+    form = OrderForm(request.POST or None, instance=order)
+    if request.method == "POST" and form.is_valid():
+        order = form.save(commit=False)
+        ok = _geocode(order, order.delivery_address, order.delivery_postal_code, order.delivery_city, order.delivery_country)
+        order.save()
+        if ok:
+            messages.success(request, f"Commande {order.reference} enregistrée.")
+        else:
+            messages.warning(request, f"Commande {order.reference} enregistrée, mais non géocodée.")
+        return redirect("logistics:order_detail", pk=order.pk)
+    title = f"Modifier {order.reference}" if order else "Nouvelle commande"
+    return _form_page(request, form, title, "Adresse, créneau et caractéristiques du colis.", "logistics:order_list", order)
 
-        if form.is_valid():
-            order = form.save(commit=False)
 
-            if order.latitude is None or order.longitude is None:
-                latitude, longitude = geocode_address(
-                    address=order.delivery_address,
-                    postal_code=order.delivery_postal_code,
-                    city=order.delivery_city,
-                    country=order.delivery_country,
-                )
+CSV_COLUMNS = [
+    "reference", "customer_name", "customer_phone", "delivery_address", "delivery_city",
+    "delivery_postal_code", "delivery_country", "latitude", "longitude", "demand_kg", "volume_m3",
+    "service_time_minutes", "delivery_date", "time_window_start", "time_window_end", "depot_id",
+]
 
-                order.latitude = latitude
-                order.longitude = longitude
 
-            order.save()
-
-            if order.latitude and order.longitude:
-                messages.success(request, "Commande créée avec géocodage automatique.")
-            else:
-                messages.warning(
-                    request,
-                    "Commande créée, mais le géocodage automatique a échoué. "
-                    "Ajoute latitude et longitude manuellement.",
-                )
-
-            return redirect("logistics:order_list")
-    else:
-        form = OrderForm()
-
-    return render(
-        request,
-        "logistics/order_form.html",
-        {"form": form, "title": "Créer une commande"},
-    )
+def _parse_time(value):
+    value = (value or "").strip()
+    return datetime.strptime(value, "%H:%M").time() if value else None
 
 
 def order_import_view(request):
-    if request.method == "POST":
-        form = OrderCSVImportForm(request.POST, request.FILES)
+    form = OrderCSVImportForm(request.POST or None, request.FILES or None)
+    errors = []
+    if request.method == "POST" and form.is_valid():
+        upload = request.FILES["csv_file"]
+        sample = upload.read(4096).decode("utf-8-sig", errors="ignore")
+        upload.seek(0)
+        delimiter = ";" if sample.count(";") > sample.count(",") else ","
+        reader = csv.DictReader(TextIOWrapper(upload.file, encoding="utf-8-sig"), delimiter=delimiter)
+        depots = {d.pk: d for d in Depot.objects.all()}
+        created = updated = geocoded = 0
 
-        if form.is_valid():
-            csv_file = request.FILES["csv_file"]
-
-            if not csv_file.name.lower().endswith(".csv"):
-                messages.error(request, "Le fichier doit être au format CSV.")
-                return redirect("logistics:order_import")
-
-            decoded_file = TextIOWrapper(csv_file.file, encoding="utf-8-sig")
-            reader = csv.DictReader(decoded_file)
-
-            created_count = 0
-            updated_count = 0
-            error_count = 0
-            geocoded_count = 0
-
-            for row in reader:
-                try:
-                    depot = Depot.objects.get(pk=int(row["depot_id"]))
-
-                    latitude = row.get("latitude")
-                    longitude = row.get("longitude")
-
-                    if latitude and longitude:
-                        latitude = Decimal(latitude)
-                        longitude = Decimal(longitude)
-                    else:
-                        latitude, longitude = geocode_address(
-                            address=row["delivery_address"],
-                            postal_code=row["delivery_postal_code"],
-                            city=row["delivery_city"],
-                            country=row.get("delivery_country", "France"),
-                        )
-
-                        if latitude and longitude:
-                            geocoded_count += 1
-
-                    _, created = Order.objects.update_or_create(
-                        reference=row["reference"],
-                        defaults={
-                            "customer_name": row["customer_name"],
-                            "customer_phone": row.get("customer_phone", ""),
-                            "delivery_address": row["delivery_address"],
-                            "delivery_city": row["delivery_city"],
-                            "delivery_postal_code": row["delivery_postal_code"],
-                            "delivery_country": row.get("delivery_country", "France"),
-                            "latitude": latitude,
-                            "longitude": longitude,
-                            "demand_kg": Decimal(row["demand_kg"]),
-                            "volume_m3": Decimal(row.get("volume_m3", "0")),
-                            "service_time_minutes": int(row.get("service_time_minutes", 10)),
-                            "delivery_date": datetime.strptime(row["delivery_date"], "%Y-%m-%d").date(),
-                            "time_window_start": (
-                                datetime.strptime(row["time_window_start"], "%H:%M").time()
-                                if row.get("time_window_start")
-                                else None
-                            ),
-                            "time_window_end": (
-                                datetime.strptime(row["time_window_end"], "%H:%M").time()
-                                if row.get("time_window_end")
-                                else None
-                            ),
-                            "depot": depot,
-                            "status": Order.Status.PENDING,
-                        },
+        for line, row in enumerate(reader, start=2):
+            try:
+                depot = depots[int(row["depot_id"])]
+                lat, lon = (row.get("latitude") or "").strip(), (row.get("longitude") or "").strip()
+                if lat and lon:
+                    lat, lon = Decimal(lat), Decimal(lon)
+                else:
+                    lat, lon = geocode_address(
+                        row["delivery_address"], row["delivery_postal_code"], row["delivery_city"],
+                        row.get("delivery_country") or "France",
                     )
+                    geocoded += lat is not None
+                _, was_created = Order.objects.update_or_create(
+                    reference=row["reference"].strip(),
+                    defaults={
+                        "customer_name": row["customer_name"],
+                        "customer_phone": row.get("customer_phone", ""),
+                        "delivery_address": row["delivery_address"],
+                        "delivery_city": row["delivery_city"],
+                        "delivery_postal_code": row["delivery_postal_code"],
+                        "delivery_country": row.get("delivery_country") or "France",
+                        "latitude": lat,
+                        "longitude": lon,
+                        "demand_kg": Decimal(row["demand_kg"]),
+                        "volume_m3": Decimal(row.get("volume_m3") or "0"),
+                        "service_time_minutes": int(row.get("service_time_minutes") or 10),
+                        "delivery_date": datetime.strptime(row["delivery_date"].strip(), "%Y-%m-%d").date(),
+                        "time_window_start": _parse_time(row.get("time_window_start")),
+                        "time_window_end": _parse_time(row.get("time_window_end")),
+                        "depot": depot,
+                        "status": Order.Status.PENDING,
+                    },
+                )
+                created += was_created
+                updated += not was_created
+            except KeyError as error:
+                errors.append(f"Ligne {line} : colonne ou dépôt inconnu ({error}).")
+            except (ValueError, InvalidOperation) as error:
+                errors.append(f"Ligne {line} : valeur invalide ({error}).")
 
-                    if created:
-                        created_count += 1
-                    else:
-                        updated_count += 1
-
-                except Exception:
-                    error_count += 1
-
-            messages.success(
-                request,
-                f"Import terminé : {created_count} créée(s), "
-                f"{updated_count} mise(s) à jour, "
-                f"{geocoded_count} géocodée(s), "
-                f"{error_count} erreur(s).",
-            )
-
+        level = messages.success if not errors else messages.warning
+        level(
+            request,
+            f"Import terminé : {created} créée(s), {updated} mise(s) à jour, "
+            f"{geocoded} géocodée(s), {len(errors)} erreur(s).",
+        )
+        if not errors:
             return redirect("logistics:order_list")
-    else:
-        form = OrderCSVImportForm()
 
-    return render(request, "logistics/order_import.html", {"form": form})
+    return render(
+        request,
+        "logistics/order_import.html",
+        {"form": form, "errors": errors[:50], "columns": CSV_COLUMNS, "depots": Depot.objects.all()},
+    )
