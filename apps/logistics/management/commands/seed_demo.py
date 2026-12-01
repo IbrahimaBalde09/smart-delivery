@@ -27,6 +27,7 @@ class Command(BaseCommand):
         parser.add_argument("--history-days", type=int, default=210)
         parser.add_argument("--scale", type=float, default=1.0, help="Facteur sur le nombre de clients.")
         parser.add_argument("--no-train", action="store_true", help="Ne pas entraîner les modèles d'IA.")
+        parser.add_argument("--offline", action="store_true", help="Garder les adresses fictives (pas d'appel à l'API Adresse).")
 
     def handle(self, *args, **options):
         with transaction.atomic():
@@ -45,6 +46,12 @@ class Command(BaseCommand):
             ).run(log=self.stdout.write)
 
         self.stdout.write(self.style.SUCCESS("Données de démonstration générées."))
+
+        if not options["offline"]:
+            from apps.logistics.management.commands.demo_real_addresses import apply_real_addresses
+
+            self.stdout.write("Adresses réelles des points de livraison (API Adresse)…")
+            apply_real_addresses(log=self.stdout.write)
 
         if not options["no_train"]:
             from apps.routing.ai.training import train_all

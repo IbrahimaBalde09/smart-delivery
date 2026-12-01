@@ -368,3 +368,33 @@ class PlainLanguageTests(TestCase):
         self.assertContains(self.client.get(reverse("routing:ai_guide")), "Comprendre l")
         with override_settings(ML_MODELS_DIR=EMPTY_MODELS_DIR):
             self.assertContains(self.client.get(reverse("routing:ai_center")), "Pas encore prête")
+
+
+class NavigationTests(TestCase):
+    def test_french_instructions(self):
+        from .navigation import instruction
+
+        self.assertEqual(instruction({"maneuver": {"type": "turn", "modifier": "left"}, "name": "Quai d'Ivry"}),
+                         "Tourner à gauche sur Quai d'Ivry")
+        self.assertEqual(instruction({"maneuver": {"type": "roundabout", "exit": 2}, "name": "Rue X"}),
+                         "Au rond-point, prendre la 2ᵉ sortie sur Rue X")
+        self.assertEqual(instruction({"maneuver": {"type": "depart"}, "name": ""}), "Partir")
+        self.assertEqual(instruction({"maneuver": {"type": "end of road", "modifier": "right"}, "name": "Rue Y"}),
+                         "Au bout de la route, tourner à droite sur Rue Y")
+
+    def test_google_maps_segments_cover_whole_route(self):
+        from .navigation import google_maps_segments
+
+        points = [(45.0 + i / 100, 4.8) for i in range(15)]
+        segments = google_maps_segments(points)
+        self.assertEqual(segments[0]["from"], 0)
+        self.assertEqual(segments[-1]["to"], 14)
+        for a, b in zip(segments, segments[1:]):
+            self.assertEqual(a["to"], b["from"])
+
+    def test_pretty_street(self):
+        from apps.logistics.geocoding import pretty_street
+
+        self.assertEqual(pretty_street("Rue de bir-hakeim"), "Rue de Bir-Hakeim")
+        self.assertEqual(pretty_street("Rue mission de france"), "Rue Mission de France")
+        self.assertEqual(pretty_street("Quai d'ivry"), "Quai d'Ivry")

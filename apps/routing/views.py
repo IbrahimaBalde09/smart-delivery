@@ -12,6 +12,7 @@ from django.views.decorators.http import require_POST
 
 from apps.logistics.models import Depot, Order, Vehicle
 
+from . import navigation
 from .ai.forecasting import forecast
 from .forms import OptimizationLaunchForm
 from .models import OptimizationJob, Route, RouteStop
@@ -408,7 +409,70 @@ def route_sheet_view(request, pk, number):
         optimization_job_id=pk,
         sequence_number=number,
     )
-    return render(request, "routing/route_sheet.html", {"route": route, "job": route.optimization_job})
+    job = route.optimization_job
+    depot = job.depot
+    stops = [s for s in route.stops.all() if s.order.latitude is not None]
+    depot_pos = _coords(depot)
+    points = [depot_pos] + [_coords(s.order) for s in stops] + [depot_pos]
+    legs = navigation.turn_by_turn(points) if depot_pos else None
+    color = route_color(route.sequence_number - 1)
+
+    def full_address(order):
+        return f"{order.delivery_address}, {order.delivery_postal_code} {order.delivery_city}"
+
+    rows, previous_departure, previous_label = [], route.start_time, depot.name
+    for i, stop in enumerate(stops):
+        order = stop.order
+        leg = legs[i] if legs else None
+        arrival = stop.estimated_arrival_time
+        margin = _minutes_between(arrival, order.time_window_end) if order.time_window_end and arrival else None
+        rows.append({
+            "stop": stop,
+            "address": full_address(order),
+            "leg": leg,
+            "leg_minutes": round(leg["duration_s"] / 60) if leg else None,
+            "leg_km": (leg["distance_m"] / 1000) if leg else float(stop.distance_from_previous_km),
+            "leave_at": previous_departure,
+            "from_label": previous_label,
+            "margin": margin,
+            "gmaps": navigation.google_maps_url(points[i], points[i + 1]),
+            "waze": navigation.waze_url(points[i + 1]),
+        })
+        previous_departure, previous_label = stop.estimated_departure_time, order.customer_name
+
+    back = legs[-1] if legs else None
+    map_data = {
+        "color": color,
+        "depot": {"name": depot.name, "address": f"{depot.address}, {depot.postal_code} {depot.city}",
+                  "lat": depot_pos[0], "lon": depot_pos[1]} if depot_pos else None,
+        "geometry": route.geometry,
+        "legs": [leg["geometry"] for leg in legs] if legs else [],
+        "stops": [
+            {"n": r["stop"].stop_number, "lat": float(r["stop"].order.latitude), "lon": float(r["stop"].order.longitude),
+             "client": r["stop"].order.customer_name, "address": r["address"],
+             "eta": _hm(r["stop"].estimated_arrival_time)}
+            for r in rows
+        ],
+    }
+    return render(
+        request,
+        "routing/route_sheet.html",
+        {
+            "route": route,
+            "job": job,
+            "rows": rows,
+            "color": color,
+            "back": {
+                "leg": back,
+                "minutes": round(back["duration_s"] / 60) if back else None,
+                "km": back["distance_m"] / 1000 if back else None,
+                "gmaps": navigation.google_maps_url(points[-2], points[-1]) if depot_pos and len(points) > 2 else None,
+            },
+            "guidance": bool(legs),
+            "full_route_links": navigation.google_maps_segments(points) if depot_pos else [],
+            "map_data": map_data,
+        },
+    )
 
 
 @require_POST
