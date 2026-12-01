@@ -6,6 +6,10 @@ pandas>=2.1
 scikit-learn>=1.4
 python-dotenv>=1.0
 whitenoise>=6.6
+# Production (Render)
+gunicorn>=22.0
+dj-database-url>=2.1
+psycopg[binary]>=3.1
 # Optionnel : réponses libres de l'assistant par Claude (ASSISTANT_LLM_ENABLED=true)
 anthropic>=2.0
 # Optionnel : exécution distribuée des optimisations

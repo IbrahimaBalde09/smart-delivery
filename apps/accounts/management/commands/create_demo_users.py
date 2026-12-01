@@ -45,7 +45,9 @@ def _read_existing(path: Path) -> dict[str, str]:
     return entries
 
 
-def ensure_demo_users(reset_passwords: bool = False, log=print) -> Path:
+def ensure_demo_users(reset_passwords: bool = False, log=print, fixed_password: str | None = None) -> Path:
+    """Crée les comptes de démo. `fixed_password` (ex. variable DEMO_PASSWORD en ligne) impose
+    le même mot de passe à tous les comptes de démo, pour qu'il soit consultable dans l'hébergeur."""
     path = credentials_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     known = _read_existing(path)
@@ -54,7 +56,13 @@ def ensure_demo_users(reset_passwords: bool = False, log=print) -> Path:
         user, created = User.objects.get_or_create(
             username=username, defaults={"first_name": first, "last_name": last, "email": f"{username}@example.com"}
         )
-        if created or reset_passwords or username not in known:
+        if fixed_password:
+            if not user.check_password(fixed_password):
+                user.set_password(fixed_password)
+                user.is_active = True
+                user.save()
+            known[username] = "(mot de passe DEMO_PASSWORD)"
+        elif created or reset_passwords or username not in known:
             password = secrets.token_urlsafe(12)
             user.set_password(password)
             user.is_active = True
@@ -68,6 +76,10 @@ def ensure_demo_users(reset_passwords: bool = False, log=print) -> Path:
             vehicle_info = plate if assigned else "(véhicule introuvable)"
         lines.append(f"{username} | {LABELS[role]} | {known[username]} | {vehicle_info}")
 
+    if fixed_password:
+        # Mot de passe commun imposé par l'hébergeur : rien à écrire dans le fichier local.
+        log(f"{len(DEMO_USERS)} comptes de démonstration prêts (mot de passe : variable DEMO_PASSWORD).")
+        return path
     path.write_text(
         "# Comptes de démonstration Smart Delivery — fichier local, ne pas partager ni versionner.\n"
         "# identifiant | rôle | mot de passe | véhicule\n" + "\n".join(lines) + "\n",

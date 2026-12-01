@@ -152,6 +152,22 @@ Les tests couvrent :
 
 ---
 
+## Mise en ligne (Render)
+
+Le fichier [`render.yaml`](render.yaml) décrit l'application web (Gunicorn + WhiteNoise) et sa base PostgreSQL.
+
+1. Sur [render.com](https://render.com) : **New + → Blueprint**, choisir ce dépôt, puis **Apply**.
+2. Au premier démarrage, `python manage.py ensure_demo` prépare l'instance en arrière-plan (environ 2 à 3 minutes) :
+   compte administrateur `admin`, données de démonstration, entraînement de l'IA, tournées du jour optimisées et avancement simulé.
+3. Les mots de passe sont générés par Render : onglet **Environment** du service,
+   `DJANGO_ADMIN_PASSWORD` (compte `admin`) et `DEMO_PASSWORD` (comptes `admin.demo`, `planif.demo`, `chauffeur.lyon`…).
+
+Limites de l'offre gratuite : mise en veille après 15 minutes sans visite (réveil en environ 1 minute),
+disque éphémère (photos et signatures perdues au redémarrage, l'IA est réentraînée automatiquement),
+base PostgreSQL gratuite limitée dans le temps. La démo se régénère d'elle-même quand ses commandes sont passées.
+
+---
+
 ## Architecture
 
 ```
