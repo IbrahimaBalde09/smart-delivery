@@ -142,7 +142,13 @@
             <div><h2>Carte des tournées</h2><p>Tracés routiers {% if job.matrix_source == "osrm" %}réels (OSRM){% else %}estimés{% endif %} · cliquez une tournée pour l'isoler</p></div>
             <button class="btn btn-sm" type="button" id="show-all">{% icon "layers" "sm" %} Tout afficher</button>
         </div>
-        <div class="card-body flush" style="margin-top:14px"><div id="map" class="map tall"></div></div>
+        <div class="card-body flush" style="margin-top:14px">
+            <div class="map-shell">
+                <div id="map" class="map tall"></div>
+                <aside class="trip-panel hidden" id="trip-panel" aria-live="polite"></aside>
+                <div class="map-hint" id="map-hint">{% icon "info" "sm" %} Cliquez sur un trajet pour voir son détail</div>
+            </div>
+        </div>
     </div>
 
     <div class="card">
@@ -311,6 +317,8 @@
         const line = route.geometry && route.geometry.length > 1 ? route.geometry : [depot].concat(route.stops.map((s) => [s.lat, s.lon]), [depot]);
         L.polyline(line, { color: "#fff", weight: 8, opacity: .9 }).addTo(group);
         L.polyline(line, { color: route.color, weight: 4.5, opacity: .95 }).addTo(group);
+        // Zone de clic plus large que le trait, invisible : plus facile à attraper.
+        L.polyline(line, { color: route.color, weight: 18, opacity: 0, className: "trip-hit" }).addTo(group);
         route.stops.forEach((s) => {
             const risk = s.p == null ? "" : `<br>À l'heure : <strong>${Math.round(s.p * 100)} %</strong>`;
             L.marker([s.lat, s.lon], { icon: SD.stopIcon(s.n, route.color) })
@@ -329,11 +337,59 @@
     map.fitBounds(bounds, { padding: [30, 30] });
 
     const items = document.querySelectorAll(".route-item[data-route]");
+    const panel = document.getElementById("trip-panel");
+    const hint = document.getElementById("map-hint");
+    const routesById = Object.fromEntries(data.routes.map((r) => [String(r.id), r]));
+    const duration = (m) => (m >= 60 ? `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, "0")}` : `${m} min`);
+    const num = (v, d = 0) => Number(v).toLocaleString("fr-FR", { maximumFractionDigits: d, minimumFractionDigits: d });
+
+    function renderPanel(route) {
+        if (!route) { panel.classList.add("hidden"); hint.classList.remove("hidden"); return; }
+        const t = route.trip, e = SD.escape;
+        const last = t.last_stop
+            ? `<div class="trip-point"><span class="trip-dot" style="background:${route.color}"></span><div><span class="trip-label">Dernière livraison · ${e(t.last_stop.eta)}</span><strong>${e(t.last_stop.client)}</strong><span class="muted">${e(t.last_stop.address)}</span></div></div>`
+            : "";
+        panel.innerHTML = `
+            <div class="trip-head" style="border-color:${route.color}">
+                <div><span class="trip-label">Tournée ${route.id}</span><strong>${e(t.vehicle)}</strong>
+                <span class="plate">${e(t.registration)}</span> <span class="muted">${e(t.kind)}</span></div>
+                <button class="btn btn-sm btn-ghost" type="button" data-close aria-label="Fermer le détail">✕</button>
+            </div>
+            <div class="trip-times">
+                <div><span class="trip-label">Départ</span><strong>${e(t.start)}</strong></div>
+                <div class="trip-arrow">→</div>
+                <div><span class="trip-label">Retour prévu</span><strong>${e(t.end)}</strong></div>
+            </div>
+            <div class="trip-points">
+                <div class="trip-point"><span class="trip-dot depot"></span><div><span class="trip-label">Point de départ · ${e(t.start)}</span><strong>${e(t.depot)}</strong><span class="muted">${e(t.depot_address)}</span></div></div>
+                ${last}
+                <div class="trip-point"><span class="trip-dot depot"></span><div><span class="trip-label">Point d'arrivée prévu · ${e(t.end)}</span><strong>${e(t.depot)}</strong><span class="muted">Retour au dépôt${t.end_p90 !== "—" ? ` · au plus tard ≈ ${e(t.end_p90)} (9 fois sur 10)` : ""}</span></div></div>
+            </div>
+            <dl class="trip-stats">
+                <div><dt>Durée totale</dt><dd>${duration(t.total_minutes)}</dd></div>
+                <div><dt>Temps de conduite</dt><dd>${duration(t.driving_minutes)}</dd></div>
+                <div><dt>Temps chez les clients</dt><dd>${duration(t.on_site_minutes)}</dd></div>
+                <div><dt>Attente</dt><dd>${t.waiting_minutes ? duration(t.waiting_minutes) : "—"}</dd></div>
+                <div><dt>Distance</dt><dd>${num(t.distance_km, 1)} km</dd></div>
+                <div><dt>Livraisons</dt><dd>${t.stops}</dd></div>
+                <div><dt>Chargement</dt><dd>${num(t.load_kg)} / ${num(t.capacity_kg)} kg</dd></div>
+                <div><dt>Coût</dt><dd>${num(t.cost_eur)} €</dd></div>
+            </dl>
+            <div class="row" style="gap:8px">
+                <a class="btn btn-sm" href="${t.sheet_url}" target="_blank">Feuille de route</a>
+                <a class="btn btn-sm btn-ghost" href="#route-${route.id}">Voir les arrêts ↓</a>
+            </div>`;
+        panel.classList.remove("hidden");
+        hint.classList.add("hidden");
+        panel.querySelector("[data-close]").addEventListener("click", () => { focused = null; apply(); map.fitBounds(bounds, { padding: [30, 30] }); });
+    }
+
     let focused = null;
     function apply() {
         Object.entries(layers).forEach(([id, layer]) => {
             const on = focused === null || String(focused) === id;
             layer.eachLayer((l) => {
+                if (l.options.className === "trip-hit") return;  // zone de clic : toujours invisible
                 if (l.setStyle) l.setStyle({ opacity: on ? (l.options.color === "#fff" ? .9 : .95) : .08 });
                 if (l.setOpacity) l.setOpacity(on ? 1 : .15);
             });
@@ -343,8 +399,19 @@
             el.classList.toggle("focused", String(focused) === el.dataset.route);
             el.classList.toggle("dimmed", focused !== null && String(focused) !== el.dataset.route);
         });
-        if (focused !== null) map.fitBounds(layers[focused].getBounds().extend(depot), { padding: [40, 40] });
+        if (focused !== null) map.fitBounds(layers[focused].getBounds().extend(depot), { padding: [40, 40], paddingTopLeft: [40, 40], paddingBottomRight: [360, 40] });
+        renderPanel(focused === null ? null : routesById[String(focused)]);
     }
+    // Clic sur un trajet de la carte : on l'isole et on affiche son détail.
+    Object.entries(layers).forEach(([id, layer]) => {
+        layer.eachLayer((l) => {
+            if (l instanceof L.Polyline) {
+                l.on("click", (event) => { L.DomEvent.stopPropagation(event); focused = id; apply(); });
+                l.on("mouseover", () => map.getContainer().style.cursor = "pointer");
+                l.on("mouseout", () => map.getContainer().style.cursor = "");
+            }
+        });
+    });
     items.forEach((el) => {
         el.addEventListener("click", () => { focused = String(focused) === el.dataset.route ? null : el.dataset.route; apply(); });
     });

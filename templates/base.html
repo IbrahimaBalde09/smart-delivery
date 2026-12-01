@@ -88,7 +88,7 @@
 </div>
 {% endif %}
 
-<script>window.SD_TILES = { url: "{{ map_tile_url|escapejs }}", attribution: "{{ map_tile_attribution|escapejs }}" };</script>
+{{ map_tile_providers|json_script:"sd-tiles" }}
 <script src="{% static 'js/app.js' %}?v={{ asset_version }}"></script>
 {% block scripts %}{% endblock %}
 </body>

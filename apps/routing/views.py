@@ -6,6 +6,7 @@ from django.contrib import messages
 from django.db.models import Avg, Count, Q, Sum
 from django.http import HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
 from django.utils.dateparse import parse_date
 from django.views.decorators.http import require_POST
 
@@ -219,6 +220,55 @@ def _timeline(routes):
     return {"rows": rows, "hours": list(range(first, last + 1)), "hour_width": round(100 / (last - first), 3)}
 
 
+def _minutes_between(start, end):
+    if not start or not end:
+        return 0
+    return (end.hour * 60 + end.minute) - (start.hour * 60 + start.minute)
+
+
+def _hm(t):
+    return t.strftime("%H:%M") if t else "—"
+
+
+def _trip_summary(job, route):
+    """Résumé d'un trajet pour le panneau de la carte : départ, arrivée, horaires, temps, véhicule."""
+    stops = list(route.stops.all())
+    on_site = sum(_minutes_between(s.estimated_arrival_time, s.estimated_departure_time) for s in stops)
+    waiting = sum(s.wait_minutes for s in stops)
+    total = route.total_duration_minutes or _minutes_between(route.start_time, route.end_time)
+    driving = max(0, total - on_site - waiting)
+    last = stops[-1] if stops else None
+    vehicle = route.vehicle
+    return {
+        "vehicle": vehicle.name,
+        "registration": vehicle.registration_number,
+        "kind": vehicle.get_kind_display(),
+        "capacity_kg": float(vehicle.capacity_kg),
+        "depot": job.depot.name,
+        "depot_address": f"{job.depot.address}, {job.depot.city}",
+        "start": _hm(route.start_time),
+        "end": _hm(route.end_time),
+        "end_p90": _hm(route.return_p90),
+        "first_eta": _hm(stops[0].estimated_arrival_time) if stops else "—",
+        "last_stop": {
+            "client": last.order.customer_name,
+            "address": f"{last.order.delivery_address}, {last.order.delivery_city}",
+            "eta": _hm(last.estimated_arrival_time),
+        } if last else None,
+        "stops": len(stops),
+        "total_minutes": total,
+        "driving_minutes": driving,
+        "on_site_minutes": on_site,
+        "waiting_minutes": waiting,
+        "distance_km": float(route.total_distance_km),
+        "load_kg": float(route.total_load_kg),
+        "utilization": route.load_utilization,
+        "cost_eur": float(route.total_cost_eur),
+        "on_time": route.on_time_rate,
+        "sheet_url": reverse("routing:route_sheet", args=[job.pk, route.sequence_number]),
+    }
+
+
 def _ai_alerts(routes):
     """Arrêts au risque nettement supérieur à la normale, du plus au moins risqué."""
     from .ai.stop_models import FAILURE_ALERT, LATE_ALERT
@@ -253,6 +303,7 @@ def optimization_job_detail_view(request, pk):
                 "color": route.color,
                 "geometry": route.geometry,
                 "distance": float(route.total_distance_km),
+                "trip": _trip_summary(job, route),
                 "stops": [
                     {
                         "n": stop.stop_number,

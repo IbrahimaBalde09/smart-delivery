@@ -503,3 +503,42 @@ details.tech[open] > summary { margin-bottom: 12px; }
 
 @media (max-width: 1100px) { .guide-steps { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 700px) { .guide-steps, .glossary { grid-template-columns: 1fr; } }
+
+
+/* ---------- Détail d'un trajet sur la carte -------------------------------- */
+
+.trip-panel {
+    position: absolute; z-index: 450; top: 12px; right: 12px; bottom: 12px; width: 330px; overflow-y: auto;
+    background: rgba(255, 255, 255, .97); border: 1px solid var(--border); border-radius: 14px; box-shadow: var(--shadow-lg);
+    padding: 14px 16px; display: flex; flex-direction: column; gap: 14px; font-size: 13px;
+}
+.trip-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; border-left: 4px solid; padding-left: 10px; }
+.trip-head strong { display: block; font-size: 15px; }
+.trip-label { display: block; font-size: 11px; font-weight: 600; letter-spacing: .03em; text-transform: uppercase; color: var(--muted); }
+.plate {
+    display: inline-block; margin-top: 4px; font-family: var(--mono); font-size: 12px; font-weight: 600;
+    padding: 2px 8px; border: 1.5px solid var(--text); border-radius: 5px; background: white;
+    box-shadow: inset 6px 0 0 #1d4ed8, inset -6px 0 0 #1d4ed8; padding-left: 12px; padding-right: 12px;
+}
+.trip-times { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; text-align: center; background: var(--surface-2); border-radius: 10px; padding: 10px; }
+.trip-times strong { font-size: 22px; font-variant-numeric: tabular-nums; }
+.trip-arrow { color: var(--faint); font-size: 20px; }
+.trip-points { display: flex; flex-direction: column; gap: 10px; position: relative; }
+.trip-point { display: grid; grid-template-columns: 14px 1fr; gap: 10px; }
+.trip-point strong, .trip-point .muted { display: block; }
+.trip-point .muted { font-size: 12px; }
+.trip-dot { width: 12px; height: 12px; border-radius: 50%; margin-top: 14px; border: 2px solid white; box-shadow: 0 0 0 1px rgba(15, 23, 42, .25); }
+.trip-dot.depot { background: #0f172a; border-radius: 3px; }
+.trip-stats { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 0; }
+.trip-stats div { background: var(--surface-2); border-radius: 9px; padding: 7px 10px; }
+.trip-stats dt { font-size: 11px; color: var(--muted); }
+.trip-stats dd { margin: 0; font-weight: 700; font-variant-numeric: tabular-nums; }
+.map-hint {
+    position: absolute; z-index: 400; top: 12px; right: 12px; background: rgba(255, 255, 255, .95);
+    border: 1px solid var(--border); border-radius: 999px; padding: 6px 12px; font-size: 12px; color: var(--text-2);
+    display: flex; align-items: center; gap: 6px; box-shadow: var(--shadow);
+}
+.leaflet-interactive.trip-hit { cursor: pointer; }
+@media (max-width: 900px) {
+    .trip-panel { position: static; width: auto; margin: 10px; max-height: none; }
+}

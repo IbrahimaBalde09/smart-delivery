@@ -26,14 +26,41 @@
     };
 
     // ---------------------------------------------------------------- Cartes
+    // Fonds de carte essayés dans l'ordre ; on passe au suivant si trop de tuiles échouent.
+    SD.tileProviders = function () {
+        return SD.data("sd-tiles") || [{ name: "OpenStreetMap", url: "https://tile.openstreetmap.org/{z}/{x}/{y}.png", attribution: "&copy; OpenStreetMap", maxZoom: 19 }];
+    };
+
     SD.map = function (elementId, options) {
         const map = L.map(elementId, Object.assign({ zoomControl: true, scrollWheelZoom: false }, options || {}));
-        const tiles = window.SD_TILES || {};
-        L.tileLayer(tiles.url || "https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
-            maxZoom: 19,
-            attribution: tiles.attribution || "&copy; OpenStreetMap",
-            className: "sd-tiles",
-        }).addTo(map);
+        const providers = SD.tileProviders();
+        let index = 0, layer = null, errors = 0, loaded = 0;
+
+        function use(i) {
+            if (layer) map.removeLayer(layer);
+            const p = providers[i];
+            errors = 0; loaded = 0;
+            layer = L.tileLayer(p.url, {
+                maxZoom: 19,
+                maxNativeZoom: p.maxZoom || 19,
+                attribution: p.attribution,
+                className: "sd-tiles",
+                referrerPolicy: "strict-origin-when-cross-origin",
+                crossOrigin: false,
+            });
+            layer.on("tileload", () => { loaded += 1; });
+            layer.on("tileerror", () => {
+                errors += 1;
+                if (errors >= 3 && errors > loaded && index < providers.length - 1) {
+                    index += 1;
+                    console.info(`Fond de carte « ${p.name} » indisponible, bascule sur « ${providers[index].name} ».`);
+                    use(index);
+                }
+            });
+            layer.addTo(map);
+            layer.bringToBack();
+        }
+        use(0);
         map.on("click", () => map.scrollWheelZoom.enable());
         return map;
     };

@@ -155,12 +155,46 @@ ML_MODELS_DIR = BASE_DIR / os.getenv("ML_MODELS_DIR", "var/models")
 # Prévisions de pluie Open-Meteo (gratuit, sans clé) pour les jours à venir.
 WEATHER_ENABLED = env_bool("WEATHER_ENABLED", True)
 
-# Fond de carte Leaflet. Les tuiles OpenStreetMap conviennent pour une démo ;
-# en production, utilisez un fournisseur (MapTiler, Stadia, IGN…) via ces variables.
-MAP_TILE_URL = os.getenv("MAP_TILE_URL", "https://tile.openstreetmap.org/{z}/{x}/{y}.png")
-MAP_TILE_ATTRIBUTION = os.getenv(
-    "MAP_TILE_ATTRIBUTION", '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
-)
+# Fonds de carte Leaflet, essayés dans l'ordre : si l'un ne répond pas, la carte
+# bascule automatiquement sur le suivant. Tous sont gratuits et sans clé.
+#   1. Plan IGN (Géoplateforme de l'État, licence ouverte Etalab) : idéal en France ;
+#   2. Esri World Light Gray : couverture mondiale ;
+#   3. OpenStreetMap : en dernier recours (serveurs bénévoles, usage modéré).
+# MAP_TILE_URL / MAP_TILE_ATTRIBUTION permettent d'imposer votre propre fournisseur.
+MAP_TILE_PROVIDERS = [
+    {
+        "name": "Plan IGN",
+        "url": (
+            "https://data.geopf.fr/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0"
+            "&LAYER=GEOGRAPHICALGRIDSYSTEMS.PLANIGNV2&STYLE=normal&FORMAT=image/png"
+            "&TILEMATRIXSET=PM&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}"
+        ),
+        "attribution": '&copy; <a href="https://www.ign.fr/">IGN</a> – Plan IGN',
+        "maxZoom": 19,
+    },
+    {
+        "name": "Esri",
+        "url": "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}",
+        "attribution": "Tiles &copy; Esri",
+        "maxZoom": 16,
+    },
+    {
+        "name": "OpenStreetMap",
+        "url": "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+        "attribution": '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
+        "maxZoom": 19,
+    },
+]
+if os.getenv("MAP_TILE_URL"):
+    MAP_TILE_PROVIDERS = [{
+        "name": "personnalisé",
+        "url": os.getenv("MAP_TILE_URL"),
+        "attribution": os.getenv("MAP_TILE_ATTRIBUTION", ""),
+        "maxZoom": int(os.getenv("MAP_TILE_MAX_ZOOM", "19")),
+    }] + MAP_TILE_PROVIDERS
+# Les serveurs de tuiles exigent l'origine du site (en-tête Referer) ;
+# Django ne l'envoie pas aux autres sites par défaut (« same-origin »).
+SECURE_REFERRER_POLICY = "strict-origin-when-cross-origin"
 
 LOGGING = {
     "version": 1,

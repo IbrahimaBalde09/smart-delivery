@@ -22,8 +22,7 @@ def _asset_version() -> str:
 def navigation(request):
     """Compteurs affichés dans la barre latérale."""
     tiles = {
-        "map_tile_url": settings.MAP_TILE_URL,
-        "map_tile_attribution": settings.MAP_TILE_ATTRIBUTION,
+        "map_tile_providers": settings.MAP_TILE_PROVIDERS,
         "asset_version": _asset_version(),
     }
     if request.path.startswith(("/admin", "/api", "/static")):
