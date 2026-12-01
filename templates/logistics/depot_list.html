@@ -4,7 +4,7 @@
 {% block title %}Dépôts{% endblock %}
 {% block page_title %}Dépôts{% endblock %}
 {% block page_subtitle %}<p class="topbar-sub">Points de départ et de retour des tournées, avec leurs horaires d'ouverture.</p>{% endblock %}
-{% block actions %}<a class="btn btn-primary" href="{% url 'logistics:depot_create' %}">{% icon "plus" %} Nouveau dépôt</a>{% endblock %}
+{% block actions %}{% if is_admin %}<a class="btn btn-primary" href="{% url 'logistics:depot_create' %}">{% icon "plus" %} Nouveau dépôt</a>{% endif %}{% endblock %}
 
 {% block content %}
 <section class="grid grid-3">
@@ -26,7 +26,7 @@
             <span class="muted mono" style="font-size:11.5px">{% if depot.is_geocoded %}{{ depot.latitude|floatformat:4 }}, {{ depot.longitude|floatformat:4 }}{% else %}<span style="color:var(--red)">non géocodé</span>{% endif %}</span>
             <div class="row" style="gap:6px">
                 <a class="btn btn-sm" href="{% url 'logistics:vehicle_list' %}?depot={{ depot.pk }}">{% icon "truck" "sm" %} Flotte</a>
-                <a class="btn btn-sm" href="{% url 'logistics:depot_edit' depot.pk %}">{% icon "edit" "sm" %}</a>
+                {% if is_admin %}<a class="btn btn-sm" href="{% url 'logistics:depot_edit' depot.pk %}">{% icon "edit" "sm" %}</a>{% endif %}
             </div>
         </div>
     </div>

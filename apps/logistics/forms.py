@@ -37,9 +37,18 @@ class VehicleForm(StyledModelForm):
             "name", "registration_number", "kind", "depot",
             "capacity_kg", "capacity_volume_m3", "max_stops",
             "shift_start", "shift_end", "cost_per_km", "fixed_cost", "co2_g_per_km",
-            "is_available",
+            "driver", "is_available",
         ]
         widgets = {"shift_start": TIME, "shift_end": TIME}
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        from django.contrib.auth.models import User
+
+        from apps.accounts.roles import GROUPS
+
+        self.fields["driver"].queryset = User.objects.filter(is_active=True, groups__name=GROUPS["driver"]).order_by("username")
+        self.fields["driver"].label_from_instance = lambda u: u.get_full_name() or u.username
 
 
 class OrderForm(StyledModelForm):

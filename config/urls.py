@@ -13,6 +13,7 @@ router.register("jobs", api.JobViewSet)
 
 urlpatterns = [
     path("", dashboard_view, name="dashboard"),
+    path("", include("apps.accounts.urls")),
     path("logistics/", include("apps.logistics.urls")),
     path("routing/", include("apps.routing.urls")),
     path("api/forecast/", api.forecast_api, name="api_forecast"),

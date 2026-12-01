@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+{% load ui %}
+
+{% block title %}{{ title }}{% endblock %}
+{% block crumbs %}<div class="crumbs"><a href="{% url 'accounts:user_list' %}">Utilisateurs</a> / {{ title }}</div>{% endblock %}
+{% block page_title %}{{ title }}{% endblock %}
+
+{% block content %}
+<form method="post" class="card" style="max-width:900px" novalidate>
+    {% csrf_token %}
+    <div class="card-body stack" style="gap:20px">
+        {% if form.non_field_errors %}<div class="callout danger">{% icon "alert" %}<div>{{ form.non_field_errors|join:" " }}</div></div>{% endif %}
+
+        <div class="field">
+            <label>Rôle</label>
+            <div class="role-cards">
+                {% for radio in form.role %}
+                <label>{{ radio.tag }}<span class="role-card"><strong>{{ radio.choice_label }}</strong><span>{{ descriptions|get:radio.data.value }}</span></span></label>
+                {% endfor %}
+            </div>
+            {% for e in form.role.errors %}<span class="error">{{ e }}</span>{% endfor %}
+        </div>
+
+        <div class="form-grid">
+            {% for field in form %}
+                {% if field.name != "role" %}
+                <div class="field {% if field.field.widget.input_type == 'checkbox' %}check{% endif %} {% if field.name == 'vehicles' %}full{% endif %} {% if field.errors %}has-error{% endif %}" {% if field.name == 'vehicles' %}id="vehicles-field"{% endif %}>
+                    {% if field.field.widget.input_type == 'checkbox' %}
+                        {{ field }} <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+                    {% else %}
+                        <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+                        {{ field }}
+                    {% endif %}
+                    {% if field.help_text %}<span class="help">{{ field.help_text }}</span>{% endif %}
+                    {% for e in field.errors %}<span class="error">{{ e }}</span>{% endfor %}
+                </div>
+                {% endif %}
+            {% endfor %}
+        </div>
+    </div>
+    <div class="card-foot form-actions">
+        <a class="btn" href="{% url 'accounts:user_list' %}">Annuler</a>
+        <button class="btn btn-primary" type="submit">{% icon "check" %} Enregistrer</button>
+    </div>
+</form>
+{% endblock %}
+
+{% block scripts %}
+<script>
+// Le choix des véhicules n'a de sens que pour un chauffeur.
+(function () {
+    const box = document.getElementById("vehicles-field");
+    const sync = () => { const r = document.querySelector("input[name=role]:checked"); box.classList.toggle("hidden", !r || r.value !== "driver"); };
+    document.querySelectorAll("input[name=role]").forEach((i) => i.addEventListener("change", sync));
+    sync();
+})();
+</script>
+{% endblock %}

@@ -15,7 +15,7 @@
 {% include "partials/icons.html" %}
 <div class="app">
     <aside class="sidebar no-print">
-        <a class="brand" href="{% url 'dashboard' %}">
+        <a class="brand" href="{% if is_driver %}{% url 'accounts:my_routes' %}{% else %}{% url 'dashboard' %}{% endif %}">
             <span class="brand-mark">{% icon "route" %}</span>
             <span>
                 <span class="brand-name">Smart Delivery</span><br>
@@ -24,6 +24,10 @@
         </a>
 
         <nav class="nav">
+        {% if is_driver %}
+            <a href="{% url 'accounts:my_routes' %}" class="{% if nav_section == 'accounts:my_routes' %}active{% endif %}">{% icon "route" %} Mes tournées</a>
+            <a href="{% url 'accounts:password_change' %}" class="{% if 'password' in nav_section %}active{% endif %}">{% icon "shield" %} Mon mot de passe</a>
+        {% else %}
             <a href="{% url 'dashboard' %}" class="{% if nav_section == 'dashboard' %}active{% endif %}">{% icon "grid" %} Tableau de bord</a>
 
             <div class="nav-label">Planification</div>
@@ -47,16 +51,29 @@
             </a>
             <a href="{% url 'logistics:vehicle_list' %}" class="{% if 'vehicle' in nav_section %}active{% endif %}">{% icon "truck" %} Flotte</a>
             <a href="{% url 'logistics:depot_list' %}" class="{% if 'depot' in nav_section and 'multi' not in nav_section %}active{% endif %}">{% icon "warehouse" %} Dépôts</a>
+            {% if is_admin %}
+            <div class="nav-label">Administration</div>
+            <a href="{% url 'accounts:user_list' %}" class="{% if 'accounts:user' in nav_section %}active{% endif %}">{% icon "shield" %} Utilisateurs</a>
+            {% endif %}
+        {% endif %}
         </nav>
 
         <div class="sidebar-foot">
-            <div class="row" style="justify-content:space-between">
-                <span><span class="status-dot"></span>Moteur OR-Tools prêt</span>
+            {% if user.is_authenticated %}
+            <div class="user-chip">
+                <span class="avatar">{{ user.first_name|default:user.username|first|upper }}</span>
+                <div style="min-width:0">
+                    <strong>{{ user.get_full_name|default:user.username }}</strong>
+                    <span>{{ role_label|default:"Sans rôle" }}</span>
+                </div>
             </div>
-            <div class="row" style="margin-top:8px;gap:14px">
-                <a href="/api/">{% icon "api" "sm" %} API</a>
-                <a href="{% url 'admin:index' %}">Admin</a>
+            <div class="row" style="margin-top:10px;gap:12px;flex-wrap:wrap">
+                {% if not is_driver %}<a href="{% url 'accounts:password_change' %}">Mot de passe</a>{% endif %}
+                {% if is_planner %}<a href="/api/">{% icon "api" "sm" %} API</a>{% endif %}
+                {% if is_admin %}<a href="{% url 'admin:index' %}">Admin</a>{% endif %}
+                <form method="post" action="{% url 'accounts:logout' %}" class="inline">{% csrf_token %}<button type="submit" class="link-btn">{% icon "power" "sm" %} Déconnexion</button></form>
             </div>
+            {% endif %}
         </div>
     </aside>
 

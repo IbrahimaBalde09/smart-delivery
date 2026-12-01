@@ -6,11 +6,13 @@
 {% block page_subtitle %}<p class="topbar-sub">Ce que l'intelligence artificielle sait prévoir pour vous, et à quel point elle est fiable.</p>{% endblock %}
 {% block actions %}
     <a class="btn" href="{% url 'routing:ai_guide' %}">{% icon "info" %} Comprendre l'IA</a>
+    {% if is_admin %}
     <form class="inline" method="post" action="{% url 'routing:ai_retrain' %}">
         {% csrf_token %}
         <button class="btn btn-primary" type="submit" {% if training %}disabled{% endif %}
                 title="L'IA réapprend à partir des livraisons les plus récentes (≈ 1 minute)">{% icon "refresh" %} {% if training %}Mise à jour en cours…{% else %}Mettre à jour l'IA{% endif %}</button>
     </form>
+    {% endif %}
 {% endblock %}
 
 {% block content %}

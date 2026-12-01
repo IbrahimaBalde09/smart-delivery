@@ -49,6 +49,10 @@ class Vehicle(models.Model):
     co2_g_per_km = models.PositiveIntegerField("CO₂ (g/km)", default=210)
     depot = models.ForeignKey(Depot, on_delete=models.CASCADE, related_name="vehicles", verbose_name="dépôt")
     is_available = models.BooleanField("disponible", default=True)
+    driver = models.ForeignKey(
+        "auth.User", on_delete=models.SET_NULL, null=True, blank=True, related_name="vehicles",
+        verbose_name="chauffeur", help_text="Le chauffeur voit les tournées de ce véhicule.",
+    )
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:

@@ -8,6 +8,7 @@ from django.core.paginator import Paginator
 from django.db.models import Count, Q, Sum
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils.dateparse import parse_date
+from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_POST
 
 from .forms import DepotForm, OrderCSVImportForm, OrderForm, VehicleForm
@@ -63,7 +64,7 @@ def depot_form_view(request, pk=None):
 # ---------------------------------------------------------------------------
 
 def vehicle_list_view(request):
-    vehicles = Vehicle.objects.select_related("depot")
+    vehicles = Vehicle.objects.select_related("depot", "driver")
     depot_id = request.GET.get("depot")
     if depot_id:
         vehicles = vehicles.filter(depot_id=depot_id)
@@ -100,7 +101,11 @@ def vehicle_toggle_view(request, pk):
     vehicle.save(update_fields=["is_available"])
     state = "disponible" if vehicle.is_available else "indisponible"
     messages.success(request, f"{vehicle.name} est maintenant {state}.")
-    return redirect(request.POST.get("next") or "logistics:vehicle_list")
+    target = request.POST.get("next") or ""
+    # On ne redirige que vers une page de ce site (pas de redirection ouverte).
+    if not url_has_allowed_host_and_scheme(target, {request.get_host()}, require_https=request.is_secure()):
+        target = "logistics:vehicle_list"
+    return redirect(target)
 
 
 # ---------------------------------------------------------------------------

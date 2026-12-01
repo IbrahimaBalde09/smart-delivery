@@ -53,6 +53,10 @@ class Command(BaseCommand):
             self.stdout.write("Adresses réelles des points de livraison (API Adresse)…")
             apply_real_addresses(log=self.stdout.write)
 
+        from apps.accounts.management.commands.create_demo_users import ensure_demo_users
+
+        ensure_demo_users(log=self.stdout.write)
+
         if not options["no_train"]:
             from apps.routing.ai.training import train_all
 

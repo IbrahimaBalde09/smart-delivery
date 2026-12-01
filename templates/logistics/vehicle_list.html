@@ -4,7 +4,7 @@
 {% block title %}Flotte{% endblock %}
 {% block page_title %}Flotte{% endblock %}
 {% block page_subtitle %}<p class="topbar-sub">{{ available_count }} véhicule(s) disponible(s) · {{ total_kg|fr_number }} kg et {{ total_m3|fr_number }} m³ de capacité</p>{% endblock %}
-{% block actions %}<a class="btn btn-primary" href="{% url 'logistics:vehicle_create' %}">{% icon "plus" %} Nouveau véhicule</a>{% endblock %}
+{% block actions %}{% if is_admin %}<a class="btn btn-primary" href="{% url 'logistics:vehicle_create' %}">{% icon "plus" %} Nouveau véhicule</a>{% endif %}{% endblock %}
 
 {% block content %}
 <div class="card">
@@ -18,13 +18,14 @@
     </div>
     <div class="table-wrap">
         <table class="table">
-            <thead><tr><th>Véhicule</th><th>Type</th><th>Dépôt</th><th class="right">Capacité</th><th class="right">Arrêts max</th><th>Service</th><th class="right">Coûts</th><th class="right">CO₂</th><th>Disponibilité</th><th></th></tr></thead>
+            <thead><tr><th>Véhicule</th><th>Type</th><th>Dépôt</th><th>Chauffeur</th><th class="right">Capacité</th><th class="right">Arrêts max</th><th>Service</th><th class="right">Coûts</th><th class="right">CO₂</th><th>Disponibilité</th><th></th></tr></thead>
             <tbody>
             {% for v in vehicles %}
                 <tr {% if not v.is_available %}style="opacity:.6"{% endif %}>
                     <td><span class="strong">{{ v.name }}</span><div class="muted mono">{{ v.registration_number }}</div></td>
                     <td><span class="badge {% if v.kind == 'ev' or v.kind == 'bike' %}badge-teal{% endif %} plain">{{ v.get_kind_display }}</span></td>
                     <td>{{ v.depot.name }}</td>
+                    <td>{% if v.driver %}{{ v.driver.get_full_name|default:v.driver.username }}{% else %}<span class="faint">—</span>{% endif %}</td>
                     <td class="right num">{{ v.capacity_kg|fr_number }} kg<div class="muted">{{ v.capacity_volume_m3|fr_number:1 }} m³</div></td>
                     <td class="right num">{{ v.max_stops }}</td>
                     <td class="num nowrap">{{ v.shift_start|time:"H:i" }} – {{ v.shift_end|time:"H:i" }}</td>
@@ -38,10 +39,10 @@
                             </button>
                         </form>
                     </td>
-                    <td class="right"><a class="btn btn-sm btn-ghost" href="{% url 'logistics:vehicle_edit' v.pk %}">{% icon "edit" "sm" %}</a></td>
+                    <td class="right">{% if is_admin %}<a class="btn btn-sm btn-ghost" href="{% url 'logistics:vehicle_edit' v.pk %}">{% icon "edit" "sm" %}</a>{% endif %}</td>
                 </tr>
             {% empty %}
-                <tr><td colspan="10"><div class="empty">{% icon "truck" %}<h3>Aucun véhicule</h3></div></td></tr>
+                <tr><td colspan="11"><div class="empty">{% icon "truck" %}<h3>Aucun véhicule</h3></div></td></tr>
             {% endfor %}
             </tbody>
         </table>

@@ -77,7 +77,23 @@ python manage.py createsuperuser     # optionnel, pour /admin
 python manage.py runserver
 ```
 
-Ouvrez http://127.0.0.1:8000 puis, depuis le tableau de bord, cliquez **Optimiser** sur un dépôt.
+Ouvrez http://127.0.0.1:8000 et connectez-vous. `seed_demo` crée des comptes de démonstration, dont les identifiants sont écrits dans `var/demo_credentials.txt` (fichier local, ignoré par Git). Depuis le tableau de bord, cliquez ensuite sur **Optimiser** pour un dépôt.
+
+### Connexion et rôles
+
+Toutes les pages et l'API exigent une connexion.
+
+| Rôle | Accès |
+|---|---|
+| **Administrateur** | Tout : utilisateurs (menu « Utilisateurs »), dépôts, véhicules, mise à jour de l'IA, administration Django |
+| **Planificateur** | Commandes, optimisations, tournées, prévisions, IA, API |
+| **Chauffeur** | Uniquement « Mes tournées » et les feuilles de route des véhicules qui lui sont attribués |
+
+- **Attribuer les rôles** : les rôles correspondent à des groupes Django. Un superutilisateur (`createsuperuser`) est toujours administrateur. L'administrateur attribue rôles et véhicules depuis la page « Utilisateurs ».
+- **Mots de passe** : 10 caractères au minimum, ni courants, ni uniquement des chiffres.
+- **Blocage** : 15 minutes après 5 échecs de connexion.
+- **Session** : 12 heures.
+- **Comptes de démo** : `python manage.py create_demo_users` les crée ; avec `--reset`, il régénère leurs mots de passe.
 
 > Les données de démonstration sont **fictives** (entreprises, téléphones) ; les adresses sont réparties autour de quartiers réels.
 > L'historique d'exécution (retards, échecs, temps sur place) est **simulé** par `apps/logistics/simulation.py` selon un mécanisme caché (heures de pointe, congestion de quartier, pluie, propension d'absence de chaque client…). Les modèles ne le connaissent pas et doivent le réapprendre. Avec de vraies données, il suffit d'alimenter `DeliveryOutcome` et de réentraîner.

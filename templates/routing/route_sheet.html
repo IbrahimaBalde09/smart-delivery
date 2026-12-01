@@ -66,7 +66,7 @@
 {% include "partials/icons.html" %}
 <div class="sheet">
     <div class="toolbar no-print">
-        <a class="btn btn-sm" href="{% url 'routing:optimization_job_detail' job.pk %}">{% icon "arrow-left" "sm" %} Retour à la tournée</a>
+        <a class="btn btn-sm" href="{{ back_url }}">{% icon "arrow-left" "sm" %} {{ back_label }}</a>
         <div class="row wrap" style="gap:8px">
             {% for seg in full_route_links %}
                 <a class="btn btn-sm" href="{{ seg.url }}" target="_blank" rel="noopener">{% icon "route" "sm" %} Google Maps{% if full_route_links|length > 1 %} · étapes {{ seg.from }}→{{ seg.to }}{% else %} · toute la tournée{% endif %}</a>

@@ -409,6 +409,11 @@ def route_sheet_view(request, pk, number):
         optimization_job_id=pk,
         sequence_number=number,
     )
+    from apps.accounts.roles import DRIVER
+
+    is_driver = getattr(request, "role", None) == DRIVER
+    if is_driver and route.vehicle.driver_id != request.user.id:
+        return render(request, "403.html", {"reason": "Cette feuille de route concerne un autre véhicule."}, status=403)
     job = route.optimization_job
     depot = job.depot
     stops = [s for s in route.stops.all() if s.order.latitude is not None]
@@ -469,6 +474,8 @@ def route_sheet_view(request, pk, number):
                 "gmaps": navigation.google_maps_url(points[-2], points[-1]) if depot_pos and len(points) > 2 else None,
             },
             "guidance": bool(legs),
+            "back_url": reverse("accounts:my_routes") if is_driver else reverse("routing:optimization_job_detail", args=[job.pk]),
+            "back_label": "Mes tournées" if is_driver else "Retour à la tournée",
             "full_route_links": navigation.google_maps_segments(points) if depot_pos else [],
             "map_data": map_data,
         },

@@ -15,6 +15,20 @@ from .ai.risk import LegInput, simulate_route
 from .geo import estimated_matrix, haversine_km
 from .models import OptimizationJob
 
+class PlannerClientMixin:
+    """Connecte un planificateur avant chaque test (toutes les pages exigent une connexion)."""
+
+    def setUp(self):
+        super().setUp()
+        from django.contrib.auth.models import User
+
+        from apps.accounts.roles import PLANNER, set_role
+
+        user, _ = User.objects.get_or_create(username="planner.test")
+        set_role(user, PLANNER)
+        self.client.force_login(user)
+
+
 ROUTING_TEST = {
     "USE_OSRM": False,
     "OSRM_URL": "http://invalid",
@@ -152,7 +166,7 @@ EMPTY_MODELS_DIR = tempfile.mkdtemp(prefix="sd-models-empty-")
 
 
 @override_settings(ROUTING=ROUTING_TEST, ROUTING_RUN_SYNC=True, ML_MODELS_DIR=EMPTY_MODELS_DIR, WEATHER_ENABLED=False)
-class EndToEndTests(TestCase):
+class EndToEndTests(PlannerClientMixin, TestCase):
     @classmethod
     def setUpTestData(cls):
         cls.depot = Depot.objects.create(
@@ -278,7 +292,7 @@ AI_MODELS_DIR = tempfile.mkdtemp(prefix="sd-models-")
 
 
 @override_settings(ROUTING=ROUTING_TEST, ROUTING_RUN_SYNC=True, ML_MODELS_DIR=AI_MODELS_DIR, WEATHER_ENABLED=False)
-class AITests(TestCase):
+class AITests(PlannerClientMixin, TestCase):
     """Entraîne les modèles sur un petit historique simulé puis vérifie leur usage de bout en bout."""
 
     @classmethod
@@ -344,7 +358,7 @@ class AITests(TestCase):
         self.assertEqual(len(self.client.get("/api/ai/models/").json()), 5)
 
 
-class PlainLanguageTests(TestCase):
+class PlainLanguageTests(PlannerClientMixin, TestCase):
     def test_filters_speak_plainly(self):
         from .templatetags.ui import chance, likelihood, risk_label
 
